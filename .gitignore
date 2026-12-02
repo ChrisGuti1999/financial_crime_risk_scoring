@@ -9,6 +9,8 @@ __pycache__/
 # Folder of Raw Data
 data/raw/
 
+.DS_Store
+
 # Distribution / packaging
 .Python
 build/
