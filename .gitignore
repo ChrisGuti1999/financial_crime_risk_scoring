@@ -6,6 +6,9 @@ __pycache__/
 # C extensions
 *.so
 
+# Folder of Raw Data
+data/raw/
+
 # Distribution / packaging
 .Python
 build/
@@ -153,6 +156,7 @@ activemq-data/
 .env
 .envrc
 .venv
+.venv/
 env/
 venv/
 ENV/
