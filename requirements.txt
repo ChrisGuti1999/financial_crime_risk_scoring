@@ -1,8 +1,1 @@
-pandas
-numpy
-matplotlib
-seaborn
-scikit-learn
-xgboost
-shap
-ipykernel
+psycopg[binary]==3.3.10

@@ -1,0 +1,14 @@
+data/
+notebooks/
+results/
+tests/
+database/
+.venv/
+.env*
+.git/
+**/__pycache__/
+*.ipynb
+*.csv
+requirements-dev.txt
+README.md
+LICENSE

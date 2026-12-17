@@ -1,5 +1,7 @@
 # Financial Crime Risk Scoring
 
+[Open the live portfolio](https://financial-crime-risk-scoring.vercel.app) · [Release instructions](#reproduce-the-portfolio)
+
 An applied machine learning project for transaction-level anti-money laundering (AML) risk scoring using synthetic financial transaction data.
 
 The objective is to improve the prioritisation of potentially suspicious transactions under constrained investigation capacity. The project explores supervised classification, point-in-time behavioural feature engineering, model evaluation, robustness and explainability, with an emphasis on translating predictive performance into operationally meaningful metrics.
@@ -233,7 +235,7 @@ The notebooks were developed with Python 3.12.10.
    ```bash
    python3 -m venv .venv
    source .venv/bin/activate
-   python -m pip install pandas numpy matplotlib seaborn scikit-learn xgboost shap ipykernel
+   python -m pip install -r requirements-dev.txt -r requirements.txt
    ```
 
 3. Download `HI-Small_Trans.csv` from the linked IBM dataset and place it in:
@@ -275,7 +277,18 @@ This project is intended for research and learning, not for production AML decis
 - [ ] Model generalisation, unseen-account and segment-level diagnostics
 - [ ] Reusable feature engineering, training and inference modules
 - [ ] Frozen-model chronological test and stress-test evaluation
-- [ ] Model packaging, Docker and demonstration deployment
+- [x] Package Model C and deploy the portfolio on Vercel with Neon
+
+## Reproduce the portfolio
+
+The page in `public/` calls Python functions in `api/`. Neon stores the ranked validation snapshot and metrics. The prediction endpoint evaluates the exported trees locally in the function and does not save submitted inputs. Only synthetic examples should be entered.
+
+1. Use Python 3.12 and install both requirements files. With the original CSV in `data/raw/`, run `python -m src.train` from the project root. This generates the model files and the ignored validation CSV. Training checks the lightweight scorer against all validation rows at absolute tolerance 1e-6.
+2. For a new Neon database, provision a login named `portfolio_reader` without administrative privileges. Set `ADMIN_DATABASE_URL` locally to the direct owner connection for the target database. Run `python database/load.py` only when replacing the validation snapshot. It applies the schema and validates counts and metrics before committing. Unset the owner URL afterwards.
+3. Set the pooled reader connection as the sensitive production variable `DATABASE_URL` in Vercel. Keep the owner connection off Vercel. Use the repository root and the settings in `vercel.json`. Deploy with `vercel deploy --prod --scope chris-guti` from the linked checkout.
+4. Run `python tests/test_portfolio.py https://financial-crime-risk-scoring.vercel.app`. On macOS Python installations missing their CA bundle, prefix this command with `SSL_CERT_FILE=/etc/ssl/cert.pem`.
+
+This release uses a fixed Notebook 04 snapshot. A different model or dataset requires updating the loader checks, page counts, tests and metadata together.
 
 ## References
 

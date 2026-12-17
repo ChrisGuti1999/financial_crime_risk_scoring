@@ -1,0 +1,32 @@
+{
+  "version": "notebook-04-c",
+  "xgboost": "3.4.1",
+  "payment_formats": [
+    "ACH",
+    "Bitcoin",
+    "Cash",
+    "Cheque",
+    "Credit Card",
+    "Wire"
+  ],
+  "features": [
+    "num__Amount Paid",
+    "num__outgoing_txn_count_24h",
+    "cat__Payment Format_ACH",
+    "cat__Payment Format_Bitcoin",
+    "cat__Payment Format_Cash",
+    "cat__Payment Format_Cheque",
+    "cat__Payment Format_Credit Card",
+    "cat__Payment Format_Wire"
+  ],
+  "training_rows": 975764,
+  "validation_rows": 180251,
+  "validation_positives": 189,
+  "roc_auc": 0.9594437019018551,
+  "average_precision": 0.05621892231744769,
+  "cases_captured": {
+    "239": 30,
+    "1803": 74
+  },
+  "max_absolute_error": 7.275957614183426e-12
+}

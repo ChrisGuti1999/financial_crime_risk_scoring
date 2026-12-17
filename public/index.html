@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transaction risk | Financial crime scoring</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap"><strong><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="#5ce0b3" d="M1 26V16l7-4v14zm10 0V10l7-4v20zm10 0V4l7-4v26z"/></svg>Financial crime risk scoring</strong><a href="https://github.com/ChrisGuti1999/financial_crime_risk_scoring">GitHub ↗</a></div></header>
+<main class="wrap">
+<div class="eyebrow">XGBoost &nbsp; / &nbsp; Model C &nbsp; / &nbsp; Validation</div>
+<h1>Transaction risk</h1>
+<p>Explore synthetic USD payments ranked by model score. Select a row to try different inputs.</p>
+<p id="error" role="alert"></p>
+<section class="stats" aria-label="Validation metrics">
+<div>Transactions<b id="count">—</b></div><div>ROC AUC<b id="auc">—</b></div>
+<div>Average precision<b id="ap">—</b></div><div>Cases in top 239<b id="cases">—</b></div>
+</section>
+<div class="grid">
+<section class="panel"><h2>Ranked transactions</h2>
+<div class="scroll"><table><thead><tr><th>Rank</th><th>Format</th><th>Amount (USD)</th><th title="Prior outgoing payments in 24 hours">Prior 24h</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="pager"><button id="prev" disabled>← Previous</button><span id="page">Loading…</span><button id="next" disabled>Next →</button></div>
+</section>
+<section class="panel side"><h2>Score a transaction</h2>
+<form id="form">
+<label>Amount (USD)<input id="amount" type="number" min="0" step="any" required></label>
+<label>Payment format<select id="format" required></select></label>
+<label>Outgoing payments in prior 24h<input id="velocity" type="number" min="0" max="2147483647" required></label>
+<button id="submit" disabled>Calculate score →</button>
+<div class="result">Model score<output id="score" aria-live="polite">—</output></div>
+<small>Higher scores rank first for review. Scores are uncalibrated and do not represent the probability of money laundering.</small>
+</form></section></div>
+<footer>IBM synthetic AML data · Validation period 8 September 2022 · Research demonstration</footer>
+</main></body></html>
