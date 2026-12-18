@@ -56,7 +56,16 @@ class Report(BaseHTTPRequestHandler):
                         FROM portfolio.test09 LEFT JOIN portfolio.shap09 USING (id)
                         WHERE day=%s AND rank > %s ORDER BY rank LIMIT 10
                     """, (day, (page-1)*10)).fetchall()
-                    report = {"transactions": rows, "total": sizes[day]}
+                    report = {
+                        "data_notice": {
+                            "provider": "IBM",
+                            "source": "https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml",
+                            "license": "CDLA-Sharing-1.0",
+                            "license_url": "https://cdla.dev/sharing-1-0/",
+                            "changes": "Filtered to two USD test days and added behavioural features, ranks, scores and explanations.",
+                        },
+                        "transactions": rows, "total": sizes[day],
+                    }
                 else:
                     report = conn.execute(
                         "SELECT report FROM portfolio.metrics WHERE version='09'"
