@@ -2,35 +2,56 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Transaction risk | Financial crime scoring</title>
 <link rel="stylesheet" href="/style.css">
 <script defer src="/app.js"></script>
 </head>
 <body>
-<header><div class="wrap"><strong><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="#5ce0b3" d="M1 26V16l7-4v14zm10 0V10l7-4v20zm10 0V4l7-4v26z"/></svg>Financial crime risk scoring</strong><a href="https://github.com/ChrisGuti1999/financial_crime_risk_scoring">GitHub ↗</a></div></header>
+<header><div class="wrap bar"><strong><svg width="27" height="26" viewBox="0 0 27 26" aria-hidden="true"><path fill="#64dfbd" d="M0 26V16l7-4v14zm10 0V10l7-4v20zm10 0V4l7-4v26z"/></svg>Financial crime risk scoring</strong><a href="https://github.com/ChrisGuti1999/financial_crime_risk_scoring">GitHub ↗</a></div></header>
 <main class="wrap">
-<div class="eyebrow">XGBoost &nbsp; / &nbsp; Model C &nbsp; / &nbsp; Validation</div>
+<p class="tag">XGBoost &nbsp; / &nbsp; Final 12 &nbsp; / &nbsp; Held-out test</p>
 <h1>Transaction risk</h1>
-<p>Explore synthetic USD payments ranked by model score. Select a row to try different inputs.</p>
+<p>Explore how many labelled cases a review team could find across two days of synthetic USD payments, 9–10 September 2022.</p>
 <p id="error" role="alert"></p>
-<section class="stats" aria-label="Validation metrics">
-<div>Transactions<b id="count">—</b></div><div>ROC AUC<b id="auc">—</b></div>
-<div>Average precision<b id="ap">—</b></div><div>Cases in top 239<b id="cases">—</b></div>
+<div class="stats panel">
+<div>Transactions<b id="count">—</b></div><div>Labelled positives<b id="positives">—</b></div>
+<div>Mean daily AP<b id="ap">—</b></div><div>Mean daily ROC AUC<b id="auc">—</b></div>
+</div>
+<section class="panel">
+<div class="bar"><h2>Review capacity</h2>
+<div class="controls"><label>Reviews per day<select id="budget"><option>239</option><option>500</option><option value="1803">1,803</option></select></label>
+<label>Minutes per review<input type="number" id="minutes" min="1" max="1440" value="10" required></label></div></div>
+<p id="summary" aria-live="polite"></p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Found</th><th>Missed</th><th>Precision</th><th>Recall</th><th>Daily AP</th><th>Daily ROC AUC</th></tr></thead><tbody id="comparison"></tbody></table></div>
+<p class="note">Found and missed count labelled transactions across both daily queues. Precision is the share of reviews that found a positive. Recall is the share of positives found. Average precision (AP) and ROC AUC are daily means across all ranks.</p>
 </section>
 <div class="grid">
-<section class="panel"><h2>Ranked transactions</h2>
-<div class="scroll"><table><thead><tr><th>Rank</th><th>Format</th><th>Amount (USD)</th><th title="Prior outgoing payments in 24 hours">Prior 24h</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="pager"><button id="prev" disabled>← Previous</button><span id="page">Loading…</span><button id="next" disabled>Next →</button></div>
+<section class="panel">
+<div class="bar"><h2>Ranked transactions</h2>
+<select id="day" aria-label="Test day"><option value="2022-09-09">9 Sep 2022</option><option value="2022-09-10">10 Sep 2022</option></select></div>
+<p class="note">Select a payment to inspect its score. Prior 24h counts outgoing payments.</p>
+<div class="scroll"><table><thead><tr><th>Rank</th><th>Format</th><th>Amount (USD)</th><th>Prior 24h</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="bar pager"><button id="prev" disabled>← Previous</button><span id="page" aria-live="polite">Loading…</span><button id="next" disabled>Next →</button></div>
 </section>
-<section class="panel side"><h2>Score a transaction</h2>
+<section class="panel">
+<h2>Score simulator</h2>
+<p id="selection" class="tag">Select a payment</p>
 <form id="form">
 <label>Amount (USD)<input id="amount" type="number" min="0" step="any" required></label>
 <label>Payment format<select id="format" required></select></label>
-<label>Outgoing payments in prior 24h<input id="velocity" type="number" min="0" max="2147483647" required></label>
-<button id="submit" disabled>Calculate score →</button>
-<div class="result">Model score<output id="score" aria-live="polite">—</output></div>
-<small>Higher scores rank first for review. Scores are uncalibrated and do not represent the probability of money laundering.</small>
-</form></section></div>
-<footer>IBM synthetic AML data · Validation period 8 September 2022 · Research demonstration</footer>
+<button id="submit" disabled>Recalculate score →</button>
+<div class="result"><div>Original<b id="original">—</b></div><div>Simulated<output id="score" aria-live="polite">—</output></div></div>
+<p role="alert" id="issue"></p>
+</form>
+<p class="note">Only amount and format change. All other inputs, including derived ratios, stay fixed. This simulation leaves the original ranking and explanations unchanged.</p>
+<details><summary>Fixed inputs</summary><dl id="inputs"></dl></details>
+</section></div>
+<div class="grid equal">
+<section class="panel"><h2>Why this score?</h2><p id="localTitle"></p><div id="local"></div>
+<p class="note">Signed SHAP values show how each feature moves the original model output from its baseline in log-odds. Positive values raise the score and negative values lower it.</p></section>
+<section class="panel"><h2>Overall feature importance</h2>
+<p>Mean absolute SHAP value</p><div id="global"></div><p class="note">Larger bars indicate a stronger average influence, regardless of direction. Payment format indicators are grouped into one feature in both charts.</p></section>
+</div>
+<footer><strong>Research limitations</strong><p>IBM synthetic AML data covers a short test window. Scores rank payments for review and are not calibrated probabilities. SHAP explains model behaviour, not causation. These results cannot establish effectiveness on real transactions.</p></footer>
 </main></body></html>

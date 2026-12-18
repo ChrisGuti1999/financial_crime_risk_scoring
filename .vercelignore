@@ -1,6 +1,10 @@
 data/
 notebooks/
-results/
+results/*.csv
+results/*.parquet
+results/release/
+results/frozen_09/Challenger_7.json
+results/frozen_09/Model_C.json
 tests/
 database/
 .venv/

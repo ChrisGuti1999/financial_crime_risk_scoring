@@ -8,7 +8,7 @@ The objective is to improve the prioritisation of potentially suspicious transac
 
 ## Final held-out evaluation
 
-The **12-feature XGBoost model** was selected before test scoring. On 5–8 September the seven-feature challenger found five more positives at a fixed budget, but had lower mean average precision (AP). No smaller model matched both measures. All three specifications were refitted on the same 1,156,015 development rows through 8 September and frozen. The public demo still uses the earlier Model C.
+The **12-feature XGBoost model** was selected before test scoring. On 5–8 September the seven-feature challenger found five more positives at a fixed budget, but had lower mean average precision (AP). No smaller model matched both measures. All three specifications were refitted on the same 1,156,015 development rows through 8 September and frozen. The public demo serves the frozen 12-feature model.
 
 [Notebook 09](notebooks/09_final_evaluation.ipynb) evaluated 322,621 synthetic USD transactions with 368 labelled positives on 9–10 September 2022. AP and ROC-AUC are equal-weight daily means. Captures sum two daily review queues.
 
@@ -26,11 +26,11 @@ The separate stress period had 244 positives among 416 payments. The final model
 
 ## Proposed results table
 
-All models used the same 180,251 synthetic USD validation transactions on 8 September 2022. AP is average precision. Cases@K counts labelled positive transactions among the first K reviews out of 189 positives. The [live demo](https://financial-crime-risk-scoring.vercel.app) serves Model C. This table covers development only. The final test is reported separately above.
+All models used the same 180,251 synthetic USD validation transactions on 8 September 2022. AP is average precision. Cases@K counts labelled positive transactions among the first K reviews out of 189 positives. The [live demo](https://financial-crime-risk-scoring.vercel.app) uses the final model. This table covers development only. The final test is reported separately above.
 
 | Model | AP | ROC-AUC | Cases@239 | Cases@500 | Cases@1,803 |
 |---|---:|---:|---:|---:|---:|
-| C · live benchmark | 0.05622 | 0.95944 | 30 | 49 | 74 |
+| C · development benchmark | 0.05622 | 0.95944 | 30 | 49 | 74 |
 | C + outgoing recency | 0.08491 | 0.97232 | 39 | 63 | 87 |
 | C + mean USD amount | 0.17706 | 0.96669 | 49 | 64 | 84 |
 | C + amount deviation | 0.16437 | 0.96489 | 48 | 65 | 82 |
@@ -378,7 +378,7 @@ The notebooks were developed with Python 3.12.10.
 - **Account concentration:** extreme transaction velocity is driven by one account. Targeted robustness checks reduce this concern but do not replace systematic unseen-account evaluation.
 - **Ranking ties:** tied predictions can affect observed capture counts; Notebook 4 quantifies this sensitivity at the investigation cutoff.
 - **Temporal distribution shift:** the late-period USD stress-test partition contains only 416 transactions, including 244 laundering labels, and is not representative of the main transaction population.
-- **Limited features and calibration:** the deployed Model C uses one historical feature. Notebook 05 candidates still need stability checks. Probability calibration and production operational performance have not been established.
+- **Limited features and calibration:** the original Model C uses one historical feature. Notebook 05 candidates still need stability checks. Probability calibration and production operational performance have not been established.
 
 This project is intended for research and learning, not for production AML decision-making.
 
@@ -404,14 +404,13 @@ This project is intended for research and learning, not for production AML decis
 
 ## Reproduce the portfolio
 
-The page in `public/` calls Python functions in `api/`. Neon stores the ranked validation snapshot and metrics. The prediction endpoint evaluates the exported trees locally in the function and does not save submitted inputs. Only synthetic examples should be entered.
+The portfolio uses the two held-out days and the three frozen models. The simulator changes the amount and payment format while holding historical features fixed. SHAP explanations refer to original payments. The prediction endpoint does not save submitted inputs. Use synthetic examples only.
 
-1. Use Python 3.12 and install both requirements files. With the original CSV in `data/raw/`, run `python -m src.train` from the project root. This generates the model files and the ignored validation CSV. Training checks the lightweight scorer against all validation rows at absolute tolerance 1e-6.
-2. For a new Neon database, provision a login named `portfolio_reader` without administrative privileges. Set `ADMIN_DATABASE_URL` locally to the direct owner connection for the target database. Run `python database/load.py` only when replacing the validation snapshot. It applies the schema and validates counts and metrics before committing. Unset the owner URL afterwards.
-3. Set the pooled reader connection as the sensitive production variable `DATABASE_URL` in Vercel. Keep the owner connection off Vercel. Use the repository root and the settings in `vercel.json`. Deploy with `vercel deploy --prod --scope chris-guti` from the linked checkout.
-4. Run `python tests/test_portfolio.py https://financial-crime-risk-scoring.vercel.app`. On macOS Python installations missing their CA bundle, prefix this command with `SSL_CERT_FILE=/etc/ssl/cert.pem`.
-
-This release uses a fixed Notebook 04 snapshot. A different model or dataset requires updating the loader checks, page counts, tests and metadata together.
+1. Install both requirements files on Python 3.12, supply the original CSV and run Notebook 05 followed by Notebook 09 with the committed frozen models.
+2. In the Notebook 09 kernel, run `from database.prepare import prepare` and then `prepare(test)`. This exports a local, ignored snapshot, verifies score parity and computes grouped TreeSHAP explanations for the top 239 payments each day and global importance for all test payments.
+3. On a new Neon database, create a login named `portfolio_reader` without administrative privileges and apply `database/schema.sql`. Set the direct owner connection locally as `ADMIN_DATABASE_URL`. From the repository root, run `python database/publish.py` once to create the test tables and load the snapshot atomically. Unset the owner variable. The legacy Model C tables remain available for rollback.
+4. Configure the pooled reader URL as the production secret `DATABASE_URL` on Vercel. Deploy the repository root with `vercel deploy --prod --scope chris-guti`. Never upload the raw CSV or local snapshots.
+5. Run `python tests/test_portfolio.py https://financial-crime-risk-scoring.vercel.app`. On macOS Python installations missing their CA bundle, prefix the command with `SSL_CERT_FILE=/etc/ssl/cert.pem`.
 
 ## References
 

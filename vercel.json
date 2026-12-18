@@ -2,7 +2,7 @@
   "framework": null,
   "outputDirectory": "public",
   "regions": ["lhr1"],
-  "functions": {"api/predict.py": {"includeFiles": "models/**"}},
+  "functions": {"api/predict.py": {"includeFiles": "results/frozen_09/*.json"}},
   "headers": [{"source": "/(.*)", "headers": [
     {"key": "X-Content-Type-Options", "value": "nosniff"},
     {"key": "Content-Security-Policy", "value": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}

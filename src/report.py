@@ -1,4 +1,4 @@
-"""Read-only endpoints for the fixed validation run."""
+"""Read-only endpoints for the frozen test snapshot."""
 import json
 import os
 from http.server import BaseHTTPRequestHandler
@@ -15,7 +15,7 @@ class Report(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         if status == 200 and self.kind != "health":
-            self.send_header("Cache-Control", "public, max-age=60, s-maxage=3600")
+            self.send_header("Cache-Control", "public, max-age=0, s-maxage=600")
         else:
             self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -25,24 +25,38 @@ class Report(BaseHTTPRequestHandler):
         try:
             query = parse_qs(urlsplit(self.path).query, keep_blank_values=True, max_num_fields=4)
             page = int(query.get("page", ["1"])[0])
-            if not 1 <= page <= 18026:
+            day = query.get("day", ["2022-09-09"])[0]
+            sizes = {"2022-09-09": 245204, "2022-09-10": 77417}
+            if day not in sizes or not 1 <= page <= (sizes[day] + 9) // 10:
                 raise ValueError
         except ValueError:
-            return self.send_json(400, {"error": "Invalid page"})
+            return self.send_json(400, {"error": "Invalid day or page"})
         try:
             with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10,
                                   row_factory=dict_row, prepare_threshold=None) as conn:
-                report = conn.execute(
-                    "SELECT report FROM portfolio.metrics WHERE version='04'"
-                ).fetchone()["report"]
                 if self.kind == "transactions":
                     rows = conn.execute("""
-                        SELECT id, amount, payment_format, velocity, score, rank
-                        FROM portfolio.validation WHERE rank > %s ORDER BY rank LIMIT 10
-                    """, ((page-1)*10,)).fetchall()
-                    report = {"transactions": rows, "total": report["validation_count"]}
-                elif self.kind == "health":
-                    report = {"ok": True}
+                        SELECT id, day::text, amount, payment_format, velocity, score, rank,
+                               contributions AS shap,
+                               json_build_object(
+                                  'Amount Paid', amount, 'Payment Format', payment_format,
+                                  'outgoing_txn_count_24h', velocity,
+                                  'time_since_last_outgoing_txn_minutes', outgoing_gap,
+                                  'outgoing_1h', outgoing_1h, 'recipients_24h', recipients,
+                                  'incoming_24h', incoming, 'senders_24h', senders,
+                                  'count_ratio', count_ratio, 'incoming_gap_min', incoming_gap,
+                                  'mean_paid_24h', mean_paid, 'usd_ratio', usd_ratio
+                               ) AS features
+                        FROM portfolio.test09 LEFT JOIN portfolio.shap09 USING (id)
+                        WHERE day=%s AND rank > %s ORDER BY rank LIMIT 10
+                    """, (day, (page-1)*10)).fetchall()
+                    report = {"transactions": rows, "total": sizes[day]}
+                else:
+                    report = conn.execute(
+                        "SELECT report FROM portfolio.metrics WHERE version='09'"
+                    ).fetchone()["report"]
+                    if self.kind == "health":
+                        report = {"ok": True}
         except (psycopg.Error, KeyError, TypeError) as exc:
             print("Database unavailable", type(exc).__name__)
             return self.send_json(503, {"ok": False, "error": "Report unavailable"})
