@@ -44,11 +44,10 @@ def partitions(path):
             df[usd & (time >= "2022-09-08") & (time < "2022-09-09")])
 
 
-def main():
-    train, val = partitions(ROOT / "data/raw/HI-Small_Trans.csv")
-    pipeline = Pipeline([
+def build_model(numeric_features):
+    return Pipeline([
         ("preprocessor", ColumnTransformer([
-            ("num", "passthrough", ["Amount Paid", "outgoing_txn_count_24h"]),
+            ("num", "passthrough", numeric_features),
             ("cat", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["Payment Format"]),
         ])),
         ("classifier", XGBClassifier(
@@ -57,6 +56,11 @@ def main():
             eval_metric="aucpr", random_state=42, n_jobs=4,
         )),
     ])
+
+
+def main():
+    train, val = partitions(ROOT / "data/raw/HI-Small_Trans.csv")
+    pipeline = build_model(["Amount Paid", "outgoing_txn_count_24h"])
     pipeline.fit(train[FEATURES], train["Is Laundering"])
     scores = pipeline.predict_proba(val[FEATURES])[:, 1]
     y = val["Is Laundering"].to_numpy()

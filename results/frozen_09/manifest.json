@@ -1,0 +1,81 @@
+{
+  "final": "Final 12",
+  "train_rows": 1156015,
+  "train_end_exclusive": "2022-09-09",
+  "test_days": [
+    "2022-09-09",
+    "2022-09-10"
+  ],
+  "stress_from": "2022-09-11",
+  "primary": "Mean daily average precision",
+  "budgets_per_day": [
+    239,
+    500,
+    1803
+  ],
+  "tie_seed": 42,
+  "xgboost": "3.4.1",
+  "models": {
+    "Final 12": {
+      "numeric": [
+        "Amount Paid",
+        "outgoing_txn_count_24h",
+        "time_since_last_outgoing_txn_minutes",
+        "outgoing_1h",
+        "recipients_24h",
+        "incoming_24h",
+        "senders_24h",
+        "count_ratio",
+        "incoming_gap_min",
+        "mean_paid_24h",
+        "usd_ratio"
+      ],
+      "formats": [
+        "ACH",
+        "Bitcoin",
+        "Cash",
+        "Cheque",
+        "Credit Card",
+        "Wire"
+      ],
+      "file": "Final_12.json",
+      "sha256": "0a73aba155dc6ba6b8208351366e13e95e296f59ab59d691cdebe51020193839"
+    },
+    "Challenger 7": {
+      "numeric": [
+        "Amount Paid",
+        "outgoing_txn_count_24h",
+        "time_since_last_outgoing_txn_minutes",
+        "outgoing_1h",
+        "recipients_24h",
+        "mean_paid_24h"
+      ],
+      "formats": [
+        "ACH",
+        "Bitcoin",
+        "Cash",
+        "Cheque",
+        "Credit Card",
+        "Wire"
+      ],
+      "file": "Challenger_7.json",
+      "sha256": "c928dd49c339b3115890f70b1eb98b7909a185db4cc9f1921fd6ced5c8aaeecb"
+    },
+    "Model C": {
+      "numeric": [
+        "Amount Paid",
+        "outgoing_txn_count_24h"
+      ],
+      "formats": [
+        "ACH",
+        "Bitcoin",
+        "Cash",
+        "Cheque",
+        "Credit Card",
+        "Wire"
+      ],
+      "file": "Model_C.json",
+      "sha256": "e051c056f923ff7b6215806f5ae9c728a8bc35d073e0009de5f6e44670edcddc"
+    }
+  }
+}
