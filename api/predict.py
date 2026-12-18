@@ -5,9 +5,10 @@ import math
 from src.throttle import limited
 from http.server import BaseHTTPRequestHandler
 
-from src.predict import Predictor, f32
+from src.predict import Predictor
 
 MODEL = Predictor.final()
+COMPARISONS = {name: Predictor.frozen(name) for name in ("Model C", "Challenger 7")}
 
 
 COUNTS = {"outgoing_txn_count_24h", "outgoing_1h", "recipients_24h", "incoming_24h", "senders_24h"}
@@ -70,20 +71,19 @@ def predict(data):
     fmt = data["Payment Format"]
     if fmt not in MODEL.formats:
         raise ValueError("Unknown payment format.")
-    row = []
     for key in MODEL.numeric:
         value = data[key]
         if value is None and key in OPTIONAL:
-            row.append(None)
             continue
         if type(value) not in (int, float) or not 0 <= value <= 3.4028234e38:
             raise ValueError(f"Invalid {key}.")
         if key in COUNTS and (value > 2147483647 or int(value) != value):
             raise ValueError("Counts must be non-negative integers.")
-        row.append(f32(value))
     validate_history(data)
-    row.extend(name == fmt for name in MODEL.formats)
-    return MODEL.explain(row)
+    result = MODEL.explain(MODEL.encode(data))
+    scores = {name: model.evaluate(model.encode(data)) for name, model in COMPARISONS.items()}
+    result["scores"] = {**scores, "Final 12": result["score"]}
+    return result
 
 
 class handler(BaseHTTPRequestHandler):

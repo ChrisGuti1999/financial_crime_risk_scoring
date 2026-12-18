@@ -1,7 +1,6 @@
 'use strict';
 const el = id => document.getElementById(id);
 const count = n => n.toLocaleString('en-US');
-const pct = n => (100*n).toFixed(2)+'%';
 const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const fields = {
   outgoing_txn_count_24h:'Outgoing · 24h', time_since_last_outgoing_txn_minutes:'Last outgoing · min',
@@ -17,25 +16,106 @@ function tag(name, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
-for (const [key,label] of Object.entries(fields)) {
-  const wrapper = tag('label',label);
-  const input = tag('input');
-  input.type = 'number';
-  input.min = 0;
-  input.required = !/ratio|minutes|gap|mean/.test(key);
-  input.step = input.required ? 1 : 'any';
-  input.placeholder = input.required ? '0…' : 'No history…';
-  inputs[key] = input;
-  wrapper.append(input);
-  el('history').append(wrapper);
-}
-for (const [name, input] of Object.entries(inputs)) input.name=name;
-for (const name of ['budget','minutes','rank']) {
-  el(name).name=name;
-  el(name).autocomplete='off';
-}
-for (let i=0;i<64;i++) el('scale').append(tag('i'));
 
+const views={
+  simulator:['Transaction','simulator','Edit a synthetic payment and see how three AML models respond.'],
+  comparison:['Model','comparison','Compare the same payment across three frozen XGBoost models.'],
+  capacity:['Review','capacity','Explore the trade-off between investigation time and detection coverage.'],
+  research:['Research','notes','How we built and evaluated the models on synthetic AML data.']
+};
+function navigate(){
+  const alias={explore:'simulator',impact:'capacity'};
+  const hash=location.hash.slice(1);
+  if(hash==='workspace')return;
+  const view=Object.hasOwn(views,hash)?hash:Object.hasOwn(alias,hash)?alias[hash]:'simulator';
+  for(const key of Object.keys(views)) el(key).hidden=key!==view;
+  for(const link of document.querySelectorAll('.links a')){
+    if(link.hash==='#'+view) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  [el('title').textContent,el('accent').textContent,el('lead').textContent]=views[view];
+  window.scrollTo({top:0,behavior:'instant'});
+}
+window.addEventListener('hashchange',navigate);
+navigate();
+
+const models=['Model C','Challenger 7','Final 12'];
+const labels=['Benchmark','Challenger','Final'];
+const features=[
+  ['Amount Paid','Amount paid · USD'],['Payment Format','Payment format'],
+  ['outgoing_txn_count_24h','Outgoing payments · 24h'],
+  ['time_since_last_outgoing_txn_minutes','Minutes since last outgoing payment'],
+  ['outgoing_1h','Outgoing payments · 1h'],['recipients_24h','Distinct recipients · 24h'],
+  ['mean_paid_24h','Mean USD payment · 24h'],['incoming_24h','Incoming payments · 24h'],
+  ['senders_24h','Distinct senders · 24h'],['incoming_gap_min','Minutes since last incoming payment'],
+  ['count_ratio','In/out count ratio · 24h'],['usd_ratio','In/out USD ratio · 24h']
+];
+const gap=features[3][0], total=features[2][0];
+const sliderConfig={ [gap]:[1,180,'Last outgoing payment','min'], outgoing_1h:[0,20,'Payments sent','1h'], recipients_24h:[0,25,'Distinct recipients','24h'] };
+const ranges={};
+for(const [key,label] of Object.entries(fields)){
+  const input=tag('input');
+  input.type='number';
+  input.min=key===gap||key==='incoming_gap_min'?1:0;
+  input.required=!/ratio|minutes|gap|mean/.test(key);
+  input.step=/ratio|mean/.test(key)?'any':1;
+  input.placeholder=input.required?'0':'None';
+  inputs[key]=input;
+  if(sliderConfig[key]){
+    const [min,max,name,unit]=sliderConfig[key];
+    const group=tag('div',undefined,'control');
+    const caption=tag('label',undefined,'flex');
+    const title=tag('span',name);
+    title.append(' ',tag('small',unit==='min'?'minutes ago':'last '+unit));
+    caption.append(title,input);
+    const range=tag('input');
+    Object.assign(range,{type:'range',min,max,step:1});
+    range.setAttribute('aria-label',name+' · '+unit);
+    ranges[key]=range;
+    group.append(caption,range);
+    el('sliders').append(group);
+  }else{
+    const wrapper=tag('label',label);
+    wrapper.append(input);
+    el('history').append(wrapper);
+  }
+}
+for (const [name,input] of Object.entries(inputs)) input.name=name;
+function values(){
+  return Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,
+    input===el('format')?input.value:input.value===''?null:input.valueAsNumber]));
+}
+function sync(){
+  const data=values();
+  for(const [key,input] of Object.entries(inputs)) {
+    input.closest('label').classList.toggle('changed',data[key]!==original.features[key]);
+  }
+  for(const [key,range] of Object.entries(ranges)){
+    range.max=Math.max(+range.max,data[key]||0);
+    range.value=data[key]??range.min;
+    range.style.setProperty('--fill',100*(range.value-range.min)/(range.max-range.min)+'%');
+  }
+  return data;
+}
+// Slider edits maintain a feasible history. Never infer a USD amount from a count.
+function adjust(key){
+  const put=(k,n)=>{inputs[k].value=n??''};
+  const data=values();
+  const hour=data.outgoing_1h, last=data[gap], recipients=data.recipients_24h;
+  if(key===gap) put('outgoing_1h',last<=60?Math.max(1,hour):0);
+  if(key==='outgoing_1h'){
+    if(hour && (!last||last>60)) put(gap,60);
+    if(!hour && last && last<=60) put(gap,61);
+  }
+  const n=Math.max(data[total],+inputs.outgoing_1h.value,recipients,key===gap?1:0);
+  put(total,n);
+  if(n && (!+inputs[gap].value||+inputs[gap].value>1440)) put(gap,1440);
+  if(!recipients){put('count_ratio',null);put('usd_ratio',null)}
+  else if(data.incoming_24h!==null){
+    const external=data.count_ratio?Math.round(data.incoming_24h/data.count_ratio):0;
+    if(!external || external<recipients) put('count_ratio',data.incoming_24h/recipients);
+  }
+}
 async function api(path, data) {
   const options = data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {};
   const response = await fetch('/api/'+path,{...options,signal:AbortSignal.timeout(20000)});
@@ -48,68 +128,6 @@ async function api(path, data) {
   return response.json();
 }
 
-const modelGuide = {
-  3: ['Model C', 'Model C pairs two payment details with one measure of recent activity. This gives us a simple starting point for testing richer history.'],
-  7: ['Challenger 7', 'The challenger adds four inputs to test how much we can learn from outgoing payments alone.'],
-  12: ['Final 12', 'The final model adds five inputs to capture money arriving in the account and how it compares with money going out.']
-};
-function explainModel(size) {
-  const [name, purpose]=modelGuide[size];
-  const budget=el('budget').value;
-  const hits=metrics.models.find(m=>m.name===name)['hits'+budget];
-  el('model-result').textContent=size+' inputs · '+hits+' detections over two days';
-  el('model-purpose').textContent=purpose;
-  document.querySelectorAll('.choices button').forEach(button=>{
-    button.setAttribute('aria-pressed',String(button.dataset.size===size));
-  });
-  document.querySelectorAll('.layers > div').forEach((group,index)=>{
-    group.hidden=[3,7,12][index]>Number(size);
-  });
-}
-for(const button of document.querySelectorAll('.choices button')) {
-  button.onclick=()=>explainModel(button.dataset.size);
-}
-
-function compare() {
-  if (!metrics) return;
-  const key = 'hits'+el('budget').value;
-  const reviews = 2*Number(el('budget').value);
-  explainModel(document.querySelector('.choices [aria-pressed="true"]').dataset.size);
-  el('cutoff').textContent='At the selected budget, the top '+count(reviews/2)+' payments each day go to review. There’s no automatic flag at 0.5. Simulations leave the original ranking unchanged.';
-  const baseline = metrics.models.find(m=>m.name==='Model C')[key];
-  const final = metrics.models.find(m=>m.name==='Final 12')[key];
-  const change = baseline ? Math.round(100*(final/baseline-1)) : null;
-  el('gain').replaceChildren(change ? Math.abs(change)+'% '+(change>0?'more':'fewer') : final+' total',
-    tag('br'),tag('em','detections.'));
-  el('evidence').textContent = final+' labelled payments found versus '+baseline+' for the benchmark. '+
-    pct(final/metrics.positives)+' recall.'+(key==='hits239'?' All selected payments were ACH.':'');
-  el('hours').textContent = el('minutes').checkValidity() ?
-    count(reviews)+' reviews · '+count(+(reviews*el('minutes').valueAsNumber/60).toFixed(1))+' hours over two days' :
-    'Enter 1–1,440 whole minutes.';
-  el('performance').replaceChildren();
-  for (const [index,m] of metrics.models.entries()) {
-    const hits = m[key];
-    const label = {'Final 12':'Final model · 12 inputs','Challenger 7':'Challenger · 7 inputs','Model C':'Benchmark · 3 inputs'}[m.name];
-    if (!el('bar'+index)) {
-      const line = tag('div',undefined,'flex');
-      const number = tag('b');
-      number.id = 'hits'+index;
-      line.append(tag('span',label),number);
-      const bar = tag('progress');
-      bar.max = metrics.positives;
-      bar.value = 0;
-      bar.id = 'bar'+index;
-      bar.setAttribute('aria-label',label);
-      if(index) bar.className='minus';
-      el('counts').append(line,bar);
-    }
-    el('hits'+index).textContent = hits;
-    el('bar'+index).value = hits;
-    el('performance').append(tag('strong',label),tag('p',
-      (metrics.positives-hits)+' missed · '+pct(hits/reviews)+' precision · '+pct(hits/metrics.positives)+' recall · '+
-      m.ap.toFixed(4)+' mean AP · '+m.roc_auc.toFixed(4)+' mean ROC AUC'));
-  }
-}
 function chart(id,values) {
   const target = el(id);
   target.replaceChildren();
@@ -127,83 +145,154 @@ function chart(id,values) {
     target.append(line);
   }
 }
-function display(score, shap, edited=false) {
-  el('score').textContent = score.toPrecision(4);
-  el('delta').textContent = edited ? 'from '+original.score.toPrecision(4) : '';
-  [...el('scale').children].forEach((tick,i)=>tick.classList.toggle('lit',i<Math.round(score*64)));
+
+const fmt=n=>Number.isFinite(n)?n.toPrecision(4):'—';
+let scores, timer;
+const ticks=[];
+for(let i=0;i<=80;i++){
+  const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+  for(const [attr,value] of Object.entries({x1:160,x2:160,y1:11,y2:i%10?26:31,
+      transform:'rotate('+(i*2.25-90)+' 160 160)'})) line.setAttribute(attr,value);
+  el('arc').append(line);
+  ticks.push(line);
+}
+function matrix(){
+  if(!metrics)return;
+  const table=tag('table');
+  table.setAttribute('aria-label','Model comparison on the selected payment and held-out data');
+  const header=table.createTHead().insertRow();
+  for(const label of ['Input or metric',...labels]) header.append(tag('th',label));
+  const body=table.createTBody();
+  function row(name,items,cls=''){
+    const tr=body.insertRow();
+    tr.className=cls;
+    const th=tag('th',name);
+    th.scope='row';
+    tr.append(th);
+    items.forEach(value=>{const cell=tr.insertCell();cell.textContent=value;
+      if(cls==='feature') cell.setAttribute('aria-label',value==='✓'?'Included':'Excluded')});
+    return tr;
+  }
+  row('Original score',models.map(m=>fmt(original?.scores[m])));
+  row('Current score',models.map(m=>fmt(scores?.[m])),'current');
+  row('Total inputs',[3,7,12],'rule');
+  features.forEach(([k,name],i)=>{
+    const tr=row(name,[3,7,12].map(n=>i<n?'✓':'—'),'feature');
+    if(inputs[k].closest('label').classList.contains('changed')) tr.classList.add('edited');
+  });
+  const ordered=models.map(name=>metrics.models.find(m=>m.name===name));
+  row('Mean AP',ordered.map(m=>m.ap.toFixed(4)),'rule');
+  row('Mean ROC AUC',ordered.map(m=>m.roc_auc.toFixed(4)));
+  for(const budget of [239,500,1803]) row('Found at '+count(budget)+'/day',ordered.map(m=>m['hits'+budget]),budget===getBudget()?'current':'');
+  el('matrix').replaceChildren(table);
+  el('matrixContext').textContent=original?
+    el('selected').textContent+' · '+(scores?'Three scores for the same payment. Each model uses only the inputs marked below.':'Waiting for a valid simulation. Check the payment inputs.'):'Loading payment…';
+  el('cutoff').textContent='At the selected capacity, the top '+count(getBudget())+' payments each day go to review. There’s no automatic flag at 0.5. Simulations leave the queue unchanged.';
+}
+document.addEventListener('budgetchange',matrix);
+function validScores(data){return models.every(name=>Number.isFinite(data?.[name])&&data[name]>=0&&data[name]<=1)}
+function display(next,shap){
+  scores=next;
+  const value=next?.['Final 12'];
+  el('score').textContent=el('newScore').textContent=fmt(value);
+  el('score').classList.toggle('long',fmt(value).length>7);
+  el('original').textContent=fmt(original.score);
+  const diff=value-original.score;
+  const delta=!next?'Updating…':Math.abs(diff)<0.000001?'Unchanged':(diff>0?'+':'−')+Math.abs(diff).toPrecision(3);
+  el('delta').textContent=delta;
+  el('mini').textContent=fmt(value)+'  ·  '+delta;
+  ticks.forEach((tick,i)=>tick.classList.toggle('lit',!!next&&value>0&&i<=value*80));
   contributions=shap;
   chart('local',shap);
-  el('show').disabled = !shap;
+  el('show').disabled=!shap;
+  el('summaryScores').replaceChildren(...models.map((name,i)=>{
+    const item=tag('div',labels[i]);
+    item.append(tag('b',fmt(next?.[name])));
+    return item;
+  }));
+  matrix();
 }
-function clearProblem() {
+function problem(message,key){
+  el('issue').classList.add('problem');
+  el('issue').textContent=message;
+  if(key && inputs[key]){
+    if(el('history').contains(inputs[key])) el('advanced').open=true;
+    inputs[key].setAttribute('aria-invalid','true');
+    inputs[key].setAttribute('aria-describedby','issue');
+  }
+  if(!scores) el('mini').textContent=el('delta').textContent='Check inputs';
+}
+function clearProblem(){
+  el('again').hidden=true;
   el('issue').classList.remove('problem');
-  for (const input of Object.values(inputs)) {
+  for(const input of Object.values(inputs)){
     input.removeAttribute('aria-invalid');
     input.removeAttribute('aria-describedby');
   }
 }
-function clearScore() {
-  el('score').textContent='—';
-  el('delta').textContent='';
-  el('scale').querySelectorAll('.lit').forEach(tick=>tick.classList.remove('lit'));
-  contributions=null;
-  chart('local',null);
-  el('show').disabled=true;
-}
-el('form').addEventListener('invalid',e=>{
-  if (el('advanced').contains(e.target)) el('advanced').open=true;
-},true);
-async function simulate(edited) {
-  clearProblem();
-  const token = ++revision;
-  const data = {};
-  for (const [key,input] of Object.entries(inputs)) {
-    data[key] = input === el('format') ? input.value : input.value==='' ? null : input.valueAsNumber;
-  }
-  el('submit').disabled=true;
-  el('issue').textContent='Calculating score and explanation…';
-  try {
-    const result = await api('predict',data);
-    if (token!==revision) return;
-    if (!Number.isFinite(result.score) || !validDrivers(result.shap)) throw new Error();
-    display(result.score,result.shap,edited);
-    el('issue').textContent=edited?'Simulated result · the original ranking is unchanged.':'Showing the original payment.';
-  } catch (error) {
-    if (token!==revision) return;
-    const input=inputs[error.field];
-    el('issue').classList.add('problem');
-    el('issue').textContent=input || error.message.startsWith('Too many') ? error.message :
-      'Couldn’t calculate the score and explanation. Try again or reset the payment.';
-    if(input) {
-      el('advanced').open=true;
-      input.setAttribute('aria-invalid','true');
-      input.setAttribute('aria-describedby','issue');
-      input.focus();
+async function simulate(data,token){
+  if(token!==revision)return;
+  try{
+    const result=await api('predict',data);
+    if(token!==revision)return;
+    if(!validScores(result.scores)||!validDrivers(result.shap))throw new Error();
+    display(result.scores,result.shap);
+    const changed=features.filter(([k])=>data[k]!==original.features[k]);
+    el('issue').textContent=changed.length?'Changed '+changed.map(([key])=>fields[key]||key).join(', ')+'.':'Scores update automatically. Sliders also adjust related history.';
+  }catch(error){
+    if(token!==revision)return;
+    if(error.field) problem(error.message,error.field);
+    else{
+      problem(error.message.startsWith('Too many')?error.message:'Couldn’t update scores. Please retry.');
+      el('again').hidden=false;
+      if(!scores)el('mini').textContent=el('delta').textContent='Unavailable';
     }
-  } finally {
-    if(token===revision) el('submit').disabled=false;
   }
 }
-function select(row) {
-  revision++;
+function update(e){
+  if(!original)return;
+  clearTimeout(timer);
   clearProblem();
+  const token=++revision;
+  for(const [key,range] of Object.entries(ranges)){
+    if(e?.target===range){inputs[key].value=range.value;adjust(key)}
+  }
+  const data=sync();
+  if(Object.values(inputs).some(input=>!input.validity.valid)){
+    display(null,null);
+    const key=Object.keys(inputs).find(k=>!inputs[k].validity.valid);
+    problem(inputs[key].validationMessage,key);
+    return;
+  }
+  const edited=features.some(([k])=>data[k]!==original.features[k]);
+  if(!edited&&original.shap){
+    display(original.scores,original.shap);
+    el('issue').textContent='Scores update automatically. Sliders also adjust related history.';
+    return;
+  }
+  display(edited?null:original.scores,null);
+  el('issue').textContent='Calculating scores and explanation…';
+  timer=setTimeout(()=>simulate(data,token),edited?350:0);
+}
+function select(row){
   original=row;
   el('inputs').disabled=false;
-  el('submit').disabled=false;
   el('rank').value=row.rank;
-  el('selected').textContent=Number(day.slice(-2))+' SEP · #'+count(row.rank);
-  for (const tr of el('rows').children) {
-    const active = +tr.dataset.rank===row.rank;
+  el('selected').textContent=Number(row.day.slice(-2))+' Sep · Rank '+count(row.rank);
+  el('example').value=row.day==='2022-09-09'&&[22,292,600,10,1].includes(row.rank)?String(row.rank):'custom';
+  for(const tr of el('rows').children){
+    const active=+tr.dataset.rank===row.rank&&row.day===day;
     tr.classList.toggle('active',active);
     tr.querySelector('button').setAttribute('aria-pressed',String(active));
   }
-  for (const [key,input] of Object.entries(inputs)) input.value = row.features[key] ?? '';
-  display(row.score,row.shap);
-  el('issue').textContent='Edit a payment to simulate a new score. The queue stays fixed.';
-  if(!row.shap) simulate(false);
+  for(const [key,input] of Object.entries(inputs)) input.value=row.features[key]??'';
+  for(const [key,range] of Object.entries(ranges))range.max=Math.max(sliderConfig[key][1],row.features[key]||0);
+  update();
 }
-async function queue(date,rank=1) {
+async function queue(date,rank=1,apply=false) {
   const token=++request;
+  el('browseError').textContent='';
+  if(apply){el('example').disabled=true;el('browse').disabled=true;el('selected').textContent='Loading…'}
   const n = Math.ceil(rank/10);
   const focusAfter = document.activeElement;
   el('error').hidden=true;
@@ -213,7 +302,7 @@ async function queue(date,rank=1) {
     const data=await api('transactions?day='+date+'&page='+n);
     if(token!==request) return;
     if (!data.transactions?.length || !data.transactions.some(r=>r.rank===rank) ||
-        data.transactions.some(r=>!r.features || !Number.isFinite(r.score))) throw new Error();
+        data.transactions.some(r=>!r.features || !validScores(r.scores) || !Number.isFinite(r.score))) throw new Error();
     page=n;
     day=date;
     for (const btn of el('days').children) btn.setAttribute('aria-pressed',String(btn.dataset.day===date));
@@ -226,15 +315,23 @@ async function queue(date,rank=1) {
       button.setAttribute('aria-label','Inspect rank '+row.rank);
       tr.insertCell().append(button);
       for(const v of [row.payment_format,usd.format(row.amount),row.score.toPrecision(4)]) tr.insertCell().textContent=v;
-      tr.onclick=()=>select(row);
+      tr.onclick=()=>{ select(row); el('payments').close(); };
     }
     el('range').textContent=count(data.transactions[0].rank)+'–'+count(data.transactions.at(-1).rank)+' of '+count(data.total);
     el('prev').disabled=n===1;
     el('next').disabled=n*10>=data.total;
     const selected = data.transactions.find(r=>r.rank===rank) || data.transactions[0];
-    select(selected);
+    if(apply) select(selected);
+    else{
+      el('rank').value=rank;
+      for(const tr of el('rows').children){
+        const active=original?.day===date&&+tr.dataset.rank===original.rank;
+        tr.classList.toggle('active',active);
+        tr.querySelector('button').setAttribute('aria-pressed',String(active));
+      }
+    }
     if ([el('next'),el('prev'),el('retry')].includes(focusAfter) && document.activeElement===document.body)
-      el('rows').querySelector('.active button').focus({preventScroll:true});
+      (el('rows').querySelector('.active button')||el('rows').querySelector('button'))?.focus({preventScroll:true});
     const list = document.querySelector('.list');
     list.scrollTop=0;
     if (list.scrollHeight>list.clientHeight && selected.rank%10!==1) list.scrollTop=((selected.rank-1)%10)*el('rows').firstChild.offsetHeight;
@@ -247,7 +344,13 @@ async function queue(date,rank=1) {
     el('next').disabled=!original || page*10>=Number(el('rank').max);
     el('error').hidden=false;
     el('range').textContent='Load failed';
-    el('retry').onclick=()=>queue(date,rank);
+    if(!original)el('issue').textContent='Payment unavailable.';
+    el('retry').onclick=()=>queue(date,rank,apply);
+    el('browseError').textContent=el('errorText').textContent;
+    if(apply)el('selected').textContent=original?Number(original.day.slice(-2))+' Sep · Rank '+count(original.rank):'Unavailable';
+    if(apply)el('example').value='custom';
+  } finally {
+    if(token===request){ el('example').disabled=false;el('browse').disabled=false; }
   }
 }
 el('rank').onchange=()=>{
@@ -257,14 +360,12 @@ el('rank').onchange=()=>{
 el('prev').onclick=()=>queue(day,(page-2)*10+1);
 el('next').onclick=()=>queue(day,page*10+1);
 for(const button of el('days').children) button.onclick=()=>queue(button.dataset.day);
-el('form').onsubmit=e=>{e.preventDefault();clearScore();simulate(true)};
-el('form').oninput=()=>{
-  revision++;
-  clearProblem();
-  clearScore();
-  el('submit').disabled=false;
-  el('issue').textContent='Inputs changed. Simulate to update the score and explanation.';
-};
+
+el('browse').onclick=()=>el('payments').showModal();
+el('close').onclick=()=>el('payments').close();
+el('example').onchange=e=>queue('2022-09-09',Number(e.target.value),true);
+el('form').onsubmit=e=>{e.preventDefault();update()};
+el('form').oninput=update;
 el('reset').onclick=()=>select(original);
 el('show').onclick=()=>{
   const all=el('show').getAttribute('aria-expanded')!=='true';
@@ -272,7 +373,6 @@ el('show').onclick=()=>{
   el('show').textContent=all?'Show less':'See all';
   chart('local',contributions);
 };
-el('minutes').oninput=el('budget').onchange=compare;
 function validDrivers(values) {
   return Object.keys(inputs).every(k=>Number.isFinite(values?.[k]));
 }
@@ -286,34 +386,26 @@ function validReport(report) {
           model[key]>=0 && model[key]<=report.positives);
     });
 }
-async function start() {
+
+async function start(){
   el('error').hidden=true;
-  el('metricsStatus').textContent='Loading results…';
-  el('range').textContent='Loading payments…';
-  try {
+  el('browse').disabled=true;
+  try{
     const report=await api('metrics');
-    if (!validReport(report)) throw new Error();
+    if(!validReport(report))throw new Error();
     metrics=report;
     el('format').replaceChildren(...metrics.payment_formats.map(f=>new Option(f,f)));
-    compare();
+    initCapacity(metrics);
     chart('global',metrics.importance);
-    el('total').textContent='Labelled payments found out of '+count(metrics.positives);
-    el('comparison').hidden=false;
-    el('metricsStatus').hidden=true;
-    for(const control of [el('budget'),el('rank'),...el('days').children]) control.disabled=false;
-  } catch (error) {
-    metrics=null;
-    el('range').textContent='Payments unavailable';
-    el('metricsStatus').replaceChildren('Results unavailable. ',tag('a','Retry loading results'));
-    const link=el('metricsStatus').lastChild;
-    link.href='#explore';
-    link.onclick=start;
-    el('global').textContent='Feature data unavailable.';
-    el('errorText').textContent=error.message.startsWith('Too many')?error.message:'We couldn’t load the test data.';
+    matrix();
+    for(const control of [el('rank'),...el('days').children])control.disabled=false;
+  }catch(error){
+    el('errorText').textContent=error.message.startsWith('Too many')?error.message:'Test data unavailable.';
     el('error').hidden=false;
     el('retry').onclick=start;
+    el('issue').textContent=el('global').textContent=el('selected').textContent='Data unavailable';
     return;
   }
-  await queue(day);
+  await queue(day,22,true);
 }
 start();

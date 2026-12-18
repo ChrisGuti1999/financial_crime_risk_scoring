@@ -44,6 +44,8 @@ class Report(BaseHTTPRequestHandler):
                     rows = conn.execute("""
                         SELECT id, day::text, amount, payment_format, velocity, score, rank,
                                contributions AS shap,
+                               json_build_object('Model C', baseline, 'Challenger 7', challenger,
+                                                 'Final 12', score) AS scores,
                                json_build_object(
                                   'Amount Paid', amount, 'Payment Format', payment_format,
                                   'outgoing_txn_count_24h', velocity,

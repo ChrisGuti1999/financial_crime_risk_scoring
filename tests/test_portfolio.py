@@ -119,9 +119,17 @@ class Portfolio(unittest.TestCase):
                     else:
                         self.assertEqual(model[key], total)
 
+    def check_scores(self, record):
+        scores = record["scores"]
+        self.assertEqual(set(scores), set(EXPECTED))
+        for value in scores.values():
+            self.number(value, maximum=1)
+        self.assertAlmostEqual(scores["Final 12"], record["score"], delta=1e-6)
+
     def explain(self, features):
         result = self.fetch("/api/predict", features)
         self.number(result["score"], maximum=1)
+        self.check_scores(result)
         self.assertEqual(set(result["shap"]), FEATURES)
         terms = [result["bias"], *result["shap"].values()]
         for term in terms:
@@ -138,6 +146,18 @@ class Portfolio(unittest.TestCase):
         self.assertAlmostEqual(before["bias"], after["bias"], delta=1e-6)
         self.assertNotEqual(before["shap"], after["shap"])
         self.assertNotAlmostEqual(before["score"], after["score"], delta=1e-6)
+
+    def test_incoming_recency_only_affects_final(self):
+        first = self.fetch("/api/transactions?day=2022-09-09&page=1")["transactions"][0]
+        # Independent native XGBoost scores from the frozen Notebook 09 snapshot.
+        for name, score in {"Final 12": 0.9943508, "Challenger 7": 0.9544379, "Model C": 0.04123655}.items():
+            self.assertAlmostEqual(first["scores"][name], score, delta=1e-6, msg=name)
+        original = first["features"]
+        before = self.explain(original)["scores"]
+        after = self.explain({**original, "incoming_gap_min": 1})["scores"]
+        for name in ("Challenger 7", "Model C"):
+            self.assertEqual(before[name], after[name], name)
+        self.assertNotAlmostEqual(before["Final 12"], after["Final 12"], delta=1e-6)
 
     def check_queue(self, day, total):
         seen = set()
@@ -156,6 +176,7 @@ class Portfolio(unittest.TestCase):
                 self.assertNotIn(row["id"], seen)
                 seen.add(row["id"])
                 self.number(row["score"], maximum=previous)
+                self.check_scores(row)
                 previous = row["score"]
                 features = row["features"]
                 self.assertEqual(set(features), FEATURES)
@@ -174,7 +195,9 @@ class Portfolio(unittest.TestCase):
                     self.assertIsNone(row["shap"])
                 if rank in (1, 239, 240, total):
                     result = self.explain(features)
-                    self.assertAlmostEqual(result["score"], row["score"], delta=1e-6, msg=f"Rank {rank}")
+                    for name in EXPECTED:
+                        self.assertAlmostEqual(result["scores"][name], row["scores"][name],
+                                               delta=1e-6, msg=f"{name} rank {rank}")
                     if row["shap"] is not None:
                         for key, expected in row["shap"].items():
                             self.assertAlmostEqual(result["shap"][key], expected, delta=1e-4, msg=key)

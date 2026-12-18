@@ -62,14 +62,23 @@ class Predictor:
 
     @classmethod
     def final(cls):
+        return cls.frozen()
+
+    @classmethod
+    def frozen(cls, name=None):
         import hashlib
         folder = MODELS.parent / "results" / "frozen_09"
         manifest = json.loads((folder / "manifest.json").read_text())
-        info = manifest["models"][manifest["final"]]
+        info = manifest["models"][name or manifest["final"]]
         raw = (folder / info["file"]).read_bytes()
         if hashlib.sha256(raw).hexdigest() != info["sha256"]:
             raise ValueError("Model checksum mismatch")
         return cls(json.loads(raw)["learner"], info["formats"], info["numeric"])
+
+    def encode(self, data):
+        """Use the feature order and format vocabulary frozen with this model."""
+        row = [None if data[k] is None else f32(data[k]) for k in self.numeric]
+        return row + [name == data["Payment Format"] for name in self.formats]
 
     def explain(self, row):
         """Path-dependent TreeSHAP, exact subset calculation for our shallow trees.
