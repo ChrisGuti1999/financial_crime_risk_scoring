@@ -48,16 +48,40 @@ async function api(path, data) {
   return response.json();
 }
 
+const modelGuide = {
+  3: ['Model C', 'Model C pairs two payment details with one measure of recent activity. This gives us a simple starting point for testing richer history.'],
+  7: ['Challenger 7', 'The challenger adds four inputs to test how much we can learn from outgoing payments alone.'],
+  12: ['Final 12', 'The final model adds five inputs to capture money arriving in the account and how it compares with money going out.']
+};
+function explainModel(size) {
+  const [name, purpose]=modelGuide[size];
+  const budget=el('budget').value;
+  const hits=metrics.models.find(m=>m.name===name)['hits'+budget];
+  el('model-result').textContent=size+' inputs · '+hits+' detections over two days';
+  el('model-purpose').textContent=purpose;
+  document.querySelectorAll('.choices button').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.size===size));
+  });
+  document.querySelectorAll('.layers > div').forEach((group,index)=>{
+    group.hidden=[3,7,12][index]>Number(size);
+  });
+}
+for(const button of document.querySelectorAll('.choices button')) {
+  button.onclick=()=>explainModel(button.dataset.size);
+}
+
 function compare() {
   if (!metrics) return;
   const key = 'hits'+el('budget').value;
   const reviews = 2*Number(el('budget').value);
+  explainModel(document.querySelector('.choices [aria-pressed="true"]').dataset.size);
+  el('cutoff').textContent='At the selected budget, the top '+count(reviews/2)+' payments each day go to review. There’s no automatic flag at 0.5. Simulations leave the original ranking unchanged.';
   const baseline = metrics.models.find(m=>m.name==='Model C')[key];
   const final = metrics.models.find(m=>m.name==='Final 12')[key];
   const change = baseline ? Math.round(100*(final/baseline-1)) : null;
   el('gain').replaceChildren(change ? Math.abs(change)+'% '+(change>0?'more':'fewer') : final+' total',
     tag('br'),tag('em','detections.'));
-  el('evidence').textContent = final+' labelled payments found versus '+baseline+' for Model C. '+
+  el('evidence').textContent = final+' labelled payments found versus '+baseline+' for the benchmark. '+
     pct(final/metrics.positives)+' recall.'+(key==='hits239'?' All selected payments were ACH.':'');
   el('hours').textContent = el('minutes').checkValidity() ?
     count(reviews)+' reviews · '+count(+(reviews*el('minutes').valueAsNumber/60).toFixed(1))+' hours over two days' :
@@ -104,8 +128,8 @@ function chart(id,values) {
   }
 }
 function display(score, shap, edited=false) {
-  el('score').textContent = score.toPrecision(5);
-  el('delta').textContent = edited ? 'from '+original.score.toPrecision(5) : '';
+  el('score').textContent = score.toPrecision(4);
+  el('delta').textContent = edited ? 'from '+original.score.toPrecision(4) : '';
   [...el('scale').children].forEach((tick,i)=>tick.classList.toggle('lit',i<Math.round(score*64)));
   contributions=shap;
   chart('local',shap);

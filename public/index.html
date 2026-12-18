@@ -39,11 +39,17 @@
 <div class="flex pager"><span id="range" role="status">Loading payments…</span><div><button id="prev" aria-label="Previous transactions" disabled>←</button><button id="next" aria-label="Next transactions" disabled>→</button></div></div>
 </div>
 <div class="inspector" id="inspector">
-<div class="flex"><h3>Review priority</h3><span class="mono" id="selected">—</span></div>
+<div class="flex"><h3>Review priority score</h3><span class="mono" id="selected">—</span></div>
 <div class="readout"><output id="score" aria-label="Ranking score" aria-describedby="meaning" aria-live="polite">—</output><span id="delta"></span></div>
-<p id="meaning">This score ranks payments for review. It cannot tell you the probability of laundering.</p>
+<p id="meaning">Scores range from 0 to 1. Higher scores move payments up the review queue. The score is not a calibrated probability.</p>
 <div id="scale" aria-hidden="true"></div>
-<div class="flex tiny"><span>Lower priority</span><span>Higher priority</span></div>
+<div class="flex tiny"><span>0 · Lower priority</span><span>Higher priority · 1</span></div>
+<details class="score-guide">
+<summary>How does a score lead to a review?</summary>
+<p>We trained XGBoost to distinguish two labels in synthetic data, laundering and legitimate. This binary classifier converts the combined output of its decision trees into a score between 0 and 1 using a logistic function.</p>
+<p>On 9 September, a payment scored 0.9944 and ranked first. That number is a prediction, not an error measure like mean squared error. It doesn’t mean a 99.44% chance of laundering.</p>
+<p id="cutoff">Each day we select the highest scores up to the review budget. There’s no automatic flag at 0.5.</p>
+</details>
 <form id="form" autocomplete="off">
 <fieldset id="inputs" disabled>
 <div class="pair"><label>Amount · USD<input type="number" id="amount" min="0" step="any" required></label><label>Payment format<select id="format"></select></label></div>
@@ -63,6 +69,28 @@
 <p><span id="evidence"></span> Same daily budget across two synthetic test days.</p>
 <label class="budget">Reviews per day<select id="budget" disabled><option value="239">239</option><option value="500">500</option><option value="1803">1,803</option></select></label></div>
 <div class="bars"><div id="counts" aria-live="polite"></div><div class="tiny"><span id="total"></span></div>
+<details id="models">
+<summary>What changes between models?</summary>
+<p>We give each model the same number of reviews per day. Does adding account history help investigators find more labelled payments?</p>
+<div class="segment choices" role="group" aria-label="Compare model inputs">
+<button aria-pressed="true" data-size="3">Benchmark</button>
+<button aria-pressed="false" data-size="7">Challenger</button>
+<button aria-pressed="false" data-size="12">Final</button>
+</div>
+<div aria-live="polite" aria-atomic="true">
+<h3 id="model-result"></h3>
+<p id="model-purpose"></p>
+</div>
+<div class="layers">
+<div><h3>Payment and recent activity · 3</h3>
+<ul><li>Amount paid in USD</li><li>Payment format</li><li>Outgoing payments in 24 hours</li></ul></div>
+<div hidden><h3>Outgoing behaviour · +4</h3>
+<ul><li>Minutes since the last outgoing payment</li><li>Outgoing payments in 1 hour</li><li>Distinct recipients in 24 hours</li><li>Mean USD payment in 24 hours</li></ul></div>
+<div hidden><h3>Incoming activity and flows · +5</h3>
+<ul><li>Incoming payments in 24 hours</li><li>Distinct senders in 24 hours</li><li>Minutes since the last incoming payment</li><li>Incoming to outgoing payment count ratio, 24 hours</li><li>Incoming to outgoing USD value ratio, 24 hours</li></ul></div>
+</div>
+<p class="model-note">Payment format counts as one input across all six formats. Ratios exclude self-transfers.</p>
+</details>
 <details><summary>Workload and performance</summary>
 <label>Minutes per review<input id="minutes" type="number" value="10" min="1" max="1440" required></label>
 <p id="hours" role="status"></p><div id="performance"></div></details></div></div></section>
@@ -71,7 +99,20 @@
 <div class="notes">
 <details><summary>How a payment becomes a score</summary><p>For each payment, we look back at the account’s activity across currencies. Payments in the same minute are excluded. Amount comparisons use USD history only.</p><p>Each of 200 decision trees uses some of the 12 inputs to adjust the score. The combined score determines the payment’s place in the queue.</p></details>
 <details><summary>Which inputs matter most?</summary><p>Average influence across the two test days, measured by mean absolute SHAP value. Select a payment above to compare its individual drivers.</p><div id="global">Loading feature data…</div></details>
-<details><summary>How we tested the model</summary><p>We trained through 8 September 2022, froze three models and scored 9–10 September. The 12-input model reached 0.2661 mean daily average precision and 0.9694 mean daily ROC AUC.</p><p>Model C uses amount, payment format and 24-hour activity. The seven-input challenger adds outgoing behaviour. The final model also considers incoming payments and flow ratios.</p></details>
+<details id="split">
+<summary>How did we split training and test data?</summary>
+<p>We kept payments in time order to mirror a real review queue. A random split could let the model learn from later payments before scoring earlier ones.</p>
+<ol class="timeline" aria-label="September 2022 evaluation timeline">
+<li><span class="mono">1 SEP 2022</span><h3>Build account history</h3>
+<p>The first day supplies 24 hours of history for the earliest training payments.</p></li>
+<li><span class="mono">2–8 SEP 2022</span><h3>Train and validate</h3>
+<p>On 5–8 September, we tested each day using models fitted on earlier days. With 239 reviews per day, the challenger found five more labelled payments in total. We chose the final model for its higher average precision, which rewards placing labelled payments near the top.</p>
+<p>We refitted all three models on 1,156,015 payments and froze them before testing.</p></li>
+<li><span class="mono">9–10 SEP 2022</span><h3>Test on later payments</h3>
+<p>We scored 322,621 payments without retraining. Of these, 368 carried a laundering label. Across the two days, the final model’s mean daily average precision was 0.2661 and its mean ROC AUC was 0.9694.</p></li>
+</ol>
+<p>Each payment’s history includes only earlier minutes. Earlier test payments can update that history, but their labels stay out of the model.</p>
+</details>
 <details><summary>Where the model falls short</summary><p>All 478 payments selected at 239 reviews per day were ACH. The model missed all 46 labelled positives in other formats. Its ROC AUC also fell to 0.565 in a later stress period.</p><p>This is a research demonstration on IBM’s synthetic AML data. A high score is a reason to review a payment, never proof of wrongdoing.</p></details>
 <details><summary>Data source and licence</summary><p>We filtered <a href="https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml"><u>IBM’s synthetic AML transactions</u></a> to two days of USD payments and added behavioural features, rankings, scores and explanations. We publish the modified transaction data under <a href="https://cdla.dev/sharing-1-0/"><u>CDLA-Sharing-1.0</u></a>.</p></details>
 <a class="source" href="https://github.com/ChrisGuti1999/financial_crime_risk_scoring/tree/main/notebooks">Explore the notebooks ↗</a>
