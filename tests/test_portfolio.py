@@ -192,6 +192,8 @@ class Portfolio(unittest.TestCase):
         for change in ({"Amount Paid": -1}, {"Amount Paid": True},
                        {"outgoing_txn_count_24h": -1}, {"outgoing_txn_count_24h": 1.5},
                        {"outgoing_txn_count_24h": False}, {"Payment Format": "INVALID_FORMAT"},
+                       {"outgoing_1h": valid["outgoing_txn_count_24h"] + 1},
+                       {"senders_24h": valid["incoming_24h"] + 1},
                        {"unexpected": 1}):
             with self.subTest(change=change):
                 self.fetch("/api/predict", {**valid, **change}, invalid=True)

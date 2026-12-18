@@ -24,17 +24,27 @@ for (const [key,label] of Object.entries(fields)) {
   input.min = 0;
   input.required = !/ratio|minutes|gap|mean/.test(key);
   input.step = input.required ? 1 : 'any';
-  input.placeholder = 'No history';
+  input.placeholder = input.required ? '0…' : 'No history…';
   inputs[key] = input;
   wrapper.append(input);
   el('history').append(wrapper);
+}
+for (const [name, input] of Object.entries(inputs)) input.name=name;
+for (const name of ['budget','minutes','rank']) {
+  el(name).name=name;
+  el(name).autocomplete='off';
 }
 for (let i=0;i<64;i++) el('scale').append(tag('i'));
 
 async function api(path, data) {
   const options = data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {};
-  const response = await fetch('/api/'+path,options);
-  if (!response.ok) throw new Error('Request failed');
+  const response = await fetch('/api/'+path,{...options,signal:AbortSignal.timeout(20000)});
+  if (response.status===429) throw new Error('Too many requests. Try again in one minute.');
+  if (response.status===400 && data) {
+    const problem=await response.json();
+    throw Object.assign(new Error(problem.error),{field:problem.field});
+  }
+  if (!response.ok) throw new Error('Service unavailable. Try again.');
   return response.json();
 }
 
@@ -44,7 +54,11 @@ function compare() {
   const reviews = 2*Number(el('budget').value);
   const baseline = metrics.models.find(m=>m.name==='Model C')[key];
   const final = metrics.models.find(m=>m.name==='Final 12')[key];
-  el('gain').textContent = Math.round(100*(final/baseline-1))+'%';
+  const change = baseline ? Math.round(100*(final/baseline-1)) : null;
+  el('gain').replaceChildren(change ? Math.abs(change)+'% '+(change>0?'more':'fewer') : final+' total',
+    tag('br'),tag('em','detections.'));
+  el('evidence').textContent = final+' labelled payments found versus '+baseline+' for Model C. '+
+    pct(final/metrics.positives)+' recall.'+(key==='hits239'?' All selected payments were ACH.':'');
   el('hours').textContent = el('minutes').checkValidity() ?
     count(reviews)+' reviews · '+count(+(reviews*el('minutes').valueAsNumber/60).toFixed(1))+' hours over two days' :
     'Enter 1–1,440 whole minutes.';
@@ -97,7 +111,26 @@ function display(score, shap, edited=false) {
   chart('local',shap);
   el('show').disabled = !shap;
 }
+function clearProblem() {
+  el('issue').classList.remove('problem');
+  for (const input of Object.values(inputs)) {
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
+  }
+}
+function clearScore() {
+  el('score').textContent='—';
+  el('delta').textContent='';
+  el('scale').querySelectorAll('.lit').forEach(tick=>tick.classList.remove('lit'));
+  contributions=null;
+  chart('local',null);
+  el('show').disabled=true;
+}
+el('form').addEventListener('invalid',e=>{
+  if (el('advanced').contains(e.target)) el('advanced').open=true;
+},true);
 async function simulate(edited) {
+  clearProblem();
   const token = ++revision;
   const data = {};
   for (const [key,input] of Object.entries(inputs)) {
@@ -108,16 +141,28 @@ async function simulate(edited) {
   try {
     const result = await api('predict',data);
     if (token!==revision) return;
+    if (!Number.isFinite(result.score) || !validDrivers(result.shap)) throw new Error();
     display(result.score,result.shap,edited);
     el('issue').textContent=edited?'Simulated result · the original ranking is unchanged.':'Showing the original payment.';
-  } catch {
-    if (token===revision) el('issue').textContent='Unable to calculate. Check the inputs and try again.';
+  } catch (error) {
+    if (token!==revision) return;
+    const input=inputs[error.field];
+    el('issue').classList.add('problem');
+    el('issue').textContent=input || error.message.startsWith('Too many') ? error.message :
+      'Couldn’t calculate the score and explanation. Try again or reset the payment.';
+    if(input) {
+      el('advanced').open=true;
+      input.setAttribute('aria-invalid','true');
+      input.setAttribute('aria-describedby','issue');
+      input.focus();
+    }
   } finally {
     if(token===revision) el('submit').disabled=false;
   }
 }
 function select(row) {
   revision++;
+  clearProblem();
   original=row;
   el('inputs').disabled=false;
   el('submit').disabled=false;
@@ -136,12 +181,15 @@ function select(row) {
 async function queue(date,rank=1) {
   const token=++request;
   const n = Math.ceil(rank/10);
+  const focusAfter = document.activeElement;
   el('error').hidden=true;
   el('prev').disabled=el('next').disabled=true;
   el('range').textContent='Loading payments…';
   try {
     const data=await api('transactions?day='+date+'&page='+n);
     if(token!==request) return;
+    if (!data.transactions?.length || !data.transactions.some(r=>r.rank===rank) ||
+        data.transactions.some(r=>!r.features || !Number.isFinite(r.score))) throw new Error();
     page=n;
     day=date;
     for (const btn of el('days').children) btn.setAttribute('aria-pressed',String(btn.dataset.day===date));
@@ -161,11 +209,18 @@ async function queue(date,rank=1) {
     el('next').disabled=n*10>=data.total;
     const selected = data.transactions.find(r=>r.rank===rank) || data.transactions[0];
     select(selected);
+    if ([el('next'),el('prev'),el('retry')].includes(focusAfter) && document.activeElement===document.body)
+      el('rows').querySelector('.active button').focus({preventScroll:true});
     const list = document.querySelector('.list');
     list.scrollTop=0;
     if (list.scrollHeight>list.clientHeight && selected.rank%10!==1) list.scrollTop=((selected.rank-1)%10)*el('rows').firstChild.offsetHeight;
-  } catch {
+  } catch (error) {
     if(token!==request) return;
+    el('errorText').textContent=error.message.startsWith('Too many')?error.message:
+      original?'Couldn’t load that page. The previous selection is still shown.':'Couldn’t load the payments.';
+    el('rank').value=original?.rank||1;
+    el('prev').disabled=!original || page===1;
+    el('next').disabled=!original || page*10>=Number(el('rank').max);
     el('error').hidden=false;
     el('range').textContent='Load failed';
     el('retry').onclick=()=>queue(date,rank);
@@ -178,9 +233,11 @@ el('rank').onchange=()=>{
 el('prev').onclick=()=>queue(day,(page-2)*10+1);
 el('next').onclick=()=>queue(day,page*10+1);
 for(const button of el('days').children) button.onclick=()=>queue(button.dataset.day);
-el('form').onsubmit=e=>{e.preventDefault();simulate(true)};
+el('form').onsubmit=e=>{e.preventDefault();clearScore();simulate(true)};
 el('form').oninput=()=>{
   revision++;
+  clearProblem();
+  clearScore();
   el('submit').disabled=false;
   el('issue').textContent='Inputs changed. Simulate to update the score and explanation.';
 };
@@ -192,16 +249,47 @@ el('show').onclick=()=>{
   chart('local',contributions);
 };
 el('minutes').oninput=el('budget').onchange=compare;
+function validDrivers(values) {
+  return Object.keys(inputs).every(k=>Number.isFinite(values?.[k]));
+}
+function validReport(report) {
+  return Number.isInteger(report?.positives) && report.positives>0 &&
+    report.payment_formats?.length && validDrivers(report.importance) &&
+    report.models?.length===3 && ['Final 12','Challenger 7','Model C'].every(name=>{
+      const model=report.models.find(m=>m.name===name);
+      return Number.isFinite(model?.ap) && Number.isFinite(model?.roc_auc) &&
+        ['hits239','hits500','hits1803'].every(key=>Number.isInteger(model[key]) &&
+          model[key]>=0 && model[key]<=report.positives);
+    });
+}
 async function start() {
+  el('error').hidden=true;
+  el('metricsStatus').textContent='Loading results…';
+  el('range').textContent='Loading payments…';
   try {
-    metrics=await api('metrics');
+    const report=await api('metrics');
+    if (!validReport(report)) throw new Error();
+    metrics=report;
     el('format').replaceChildren(...metrics.payment_formats.map(f=>new Option(f,f)));
     compare();
     chart('global',metrics.importance);
-    await queue(day);
-  } catch {
+    el('total').textContent='Labelled payments found out of '+count(metrics.positives);
+    el('comparison').hidden=false;
+    el('metricsStatus').hidden=true;
+    for(const control of [el('budget'),el('rank'),...el('days').children]) control.disabled=false;
+  } catch (error) {
+    metrics=null;
+    el('range').textContent='Payments unavailable';
+    el('metricsStatus').replaceChildren('Results unavailable. ',tag('a','Retry loading results'));
+    const link=el('metricsStatus').lastChild;
+    link.href='#explore';
+    link.onclick=start;
+    el('global').textContent='Feature data unavailable.';
+    el('errorText').textContent=error.message.startsWith('Too many')?error.message:'We couldn’t load the test data.';
     el('error').hidden=false;
     el('retry').onclick=start;
+    return;
   }
+  await queue(day);
 }
 start();

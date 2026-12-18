@@ -137,3 +137,18 @@ td,th{font-size:12px;padding:11px 4px}th{font-size:10px}
 footer{margin-top:65px!important;flex-wrap:wrap;gap:18px}footer span{order:3;width:100%}input,select{font-size:16px}}
 @media(prefers-reduced-motion:no-preference){.intro>*{animation:rise .85s both cubic-bezier(.2,.75,.25,1)}.intro h1{animation-delay:.07s}.intro p{animation-delay:.14s}.intro a{animation-delay:.2s}@keyframes rise{from{opacity:0;translate:0 15px}to{opacity:1;translate:0 0}}}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*{transition:none!important}#motion{display:none}}
+
+[hidden]{display:none!important}
+button,summary,a{touch-action:manipulation}
+td button{min-width:24px;min-height:24px;scroll-margin-top:42px}
+td:first-child{padding-block:6px}
+tbody tr:focus-within{background:#ffffff0e}
+#meaning{margin:0 0 14px;max-width:48ch}
+#issue.problem,#error button{color:var(--gold)}
+#error button{text-decoration:underline;text-underline-offset:3px;min-height:32px}
+[aria-invalid="true"]{border-color:var(--gold)}
+#metricsStatus{color:var(--ash)}
+.readout{flex-wrap:wrap;gap:4px 16px}
+#show,#reset{min-height:32px}
+@media(max-width:760px){.quiet input,#minutes{font-size:16px;width:92px}}
+#metricsStatus a{color:var(--gold);text-decoration:underline}

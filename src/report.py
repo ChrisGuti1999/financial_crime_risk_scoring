@@ -4,6 +4,8 @@ import os
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
+from src.throttle import limited
+
 import psycopg
 from psycopg.rows import dict_row
 
@@ -18,10 +20,14 @@ class Report(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "public, max-age=0, s-maxage=600")
         else:
             self.send_header("Cache-Control", "no-store")
+        if status == 429:
+            self.send_header("Retry-After", "60")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
+        if limited(self):
+            return self.send_json(429, {"error": "Too many requests. Retry in one minute."})
         try:
             query = parse_qs(urlsplit(self.path).query, keep_blank_values=True, max_num_fields=4)
             page = int(query.get("page", ["1"])[0])

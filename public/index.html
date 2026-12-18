@@ -28,47 +28,49 @@
 <button id="motion" aria-label="Pause background motion" title="Pause background motion">Ⅱ</button>
 </header>
 <main class="wrap">
-<section id="explore" aria-label="Interactive model">
+<section id="explore" tabindex="-1" aria-label="Interactive model">
 <div class="frame">
 <div class="toolbar flex"><h2><svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Transaction explorer</h2>
-<div class="segment" id="days" aria-label="Test day"><button aria-pressed="true" data-day="2022-09-09">9 Sep</button><button aria-pressed="false" data-day="2022-09-10">10 Sep</button></div></div>
-<div id="error" role="alert" hidden>We couldn’t load the test data. <button id="retry">Try again</button></div>
+<div class="segment" id="days" role="group" aria-label="Test day"><button aria-pressed="true" disabled data-day="2022-09-09">9 Sep</button><button aria-pressed="false" disabled data-day="2022-09-10">10 Sep</button></div></div>
+<div id="error" role="alert" hidden><span id="errorText"></span> <button id="retry">Try again</button></div>
 <div class="split">
-<div class="queue"><div class="flex sub"><h3>Review queue</h3><label class="quiet">Rank <input id="rank" aria-label="Go to rank" type="number" min="1" value="1"></label></div>
-<div class="list"><table><thead><tr><th>Rank</th><th>Payment</th><th>Amount</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="flex pager"><span id="range">Loading payments…</span><div><button id="prev" aria-label="Previous transactions" disabled>←</button><button id="next" aria-label="Next transactions" disabled>→</button></div></div>
+<div class="queue"><div class="flex sub"><h3>Review queue</h3><label class="quiet">Rank <input id="rank" disabled aria-label="Go to rank" type="number" min="1" value="1"></label></div>
+<div class="list"><table aria-label="Payments in order of review priority"><thead><tr><th>Rank</th><th>Payment</th><th>Amount</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="flex pager"><span id="range" role="status">Loading payments…</span><div><button id="prev" aria-label="Previous transactions" disabled>←</button><button id="next" aria-label="Next transactions" disabled>→</button></div></div>
 </div>
 <div class="inspector" id="inspector">
-<div class="flex"><h3>Risk score</h3><span class="mono" id="selected">—</span></div>
-<div class="readout"><output id="score" aria-live="polite">—</output><span id="delta"></span></div>
+<div class="flex"><h3>Review priority</h3><span class="mono" id="selected">—</span></div>
+<div class="readout"><output id="score" aria-label="Ranking score" aria-describedby="meaning" aria-live="polite">—</output><span id="delta"></span></div>
+<p id="meaning">This score ranks payments for review. It cannot tell you the probability of laundering.</p>
 <div id="scale" aria-hidden="true"></div>
 <div class="flex tiny"><span>Lower priority</span><span>Higher priority</span></div>
-<form id="form">
+<form id="form" autocomplete="off">
 <fieldset id="inputs" disabled>
 <div class="pair"><label>Amount · USD<input type="number" id="amount" min="0" step="any" required></label><label>Payment format<select id="format"></select></label></div>
 <details id="advanced"><summary>Behavioural inputs <span>10</span></summary>
-<p>Change one input at a time to see its effect. Other values stay fixed. Blank means no observed history where applicable.</p><div class="pair" id="history"></div></details>
-<div class="actions"><button type="submit" class="primary" id="submit">Simulate payment <span>↗</span></button><button type="button" id="reset">Reset</button></div>
+<p>These inputs describe the same account. Keep counts and time gaps consistent. Ratios exclude self-transfers and stay fixed unless you edit them. Leave missing history blank.</p><div class="pair" id="history"></div></details>
+<div class="actions"><button type="submit" class="primary" id="submit">Simulate payment <span aria-hidden="true">↗</span></button><button type="button" id="reset">Reset</button></div>
 </fieldset></form>
-<p id="issue" role="status">Edit a payment to simulate a new score. The queue stays fixed.</p>
-<div class="drivers"><div class="flex"><h3>What moves the score?</h3><button id="show" aria-expanded="false">See all</button></div>
+<p id="issue" role="status" aria-atomic="true">Edit a payment to simulate a new score. The queue stays fixed.</p>
+<div class="drivers"><div class="flex"><h3>What moves the score?</h3><button id="show" disabled aria-controls="local" aria-expanded="false">See all</button></div>
 <div id="local"></div>
 <details><summary>How to read this</summary><p>SHAP values show how each input moves the model output from its baseline in log-odds. Amber raises the score and grey lowers it. The score ranks payments and is not a calibrated probability.</p></details></div>
 </div></div></div>
 </section>
 <section class="chapter" id="impact"><div class="cap"><i></i> Investigation capacity</div>
-<div class="impactgrid"><div><h2><span id="gain">94%</span> more<br><em>detections.</em></h2>
-<p>Same review budget. Compare the final model with the benchmark across two held-out days.</p>
-<label class="budget">Reviews per day<select id="budget"><option value="239">239</option><option value="500">500</option><option value="1803">1,803</option></select></label></div>
-<div class="bars"><div id="counts" aria-live="polite"></div><div class="tiny">Labelled payments found out of 368</div>
+<p id="metricsStatus" role="status">Loading results…</p>
+<div class="impactgrid" id="comparison" hidden><div><h2 id="gain" aria-live="polite"></h2>
+<p><span id="evidence"></span> Same daily budget across two synthetic test days.</p>
+<label class="budget">Reviews per day<select id="budget" disabled><option value="239">239</option><option value="500">500</option><option value="1803">1,803</option></select></label></div>
+<div class="bars"><div id="counts" aria-live="polite"></div><div class="tiny"><span id="total"></span></div>
 <details><summary>Workload and performance</summary>
 <label>Minutes per review<input id="minutes" type="number" value="10" min="1" max="1440" required></label>
-<p id="hours"></p><div id="performance"></div></details></div></div></section>
+<p id="hours" role="status"></p><div id="performance"></div></details></div></div></section>
 <section class="chapter" id="research"><div class="cap"><i></i> Research notes</div><div class="impactgrid">
 <div><h2>Inside the<br><em>model.</em></h2><p>From five million synthetic payments to a daily queue for investigation.</p></div>
 <div class="notes">
 <details><summary>How a payment becomes a score</summary><p>For each payment, we look back at the account’s activity across currencies. Payments in the same minute are excluded. Amount comparisons use USD history only.</p><p>Each of 200 decision trees uses some of the 12 inputs to adjust the score. The combined score determines the payment’s place in the queue.</p></details>
-<details><summary>Which inputs matter most?</summary><p>Average influence across the two test days, measured by mean absolute SHAP value. Expand a payment above to compare its individual drivers.</p><div id="global"></div></details>
+<details><summary>Which inputs matter most?</summary><p>Average influence across the two test days, measured by mean absolute SHAP value. Select a payment above to compare its individual drivers.</p><div id="global">Loading feature data…</div></details>
 <details><summary>How we tested the model</summary><p>We trained through 8 September 2022, froze three models and scored 9–10 September. The 12-input model reached 0.2661 mean daily average precision and 0.9694 mean daily ROC AUC.</p><p>Model C uses amount, payment format and 24-hour activity. The seven-input challenger adds outgoing behaviour. The final model also considers incoming payments and flow ratios.</p></details>
 <details><summary>Where the model falls short</summary><p>All 478 payments selected at 239 reviews per day were ACH. The model missed all 46 labelled positives in other formats. Its ROC AUC also fell to 0.565 in a later stress period.</p><p>This is a research demonstration on IBM’s synthetic AML data. A high score is a reason to review a payment, never proof of wrongdoing.</p></details>
 <a class="source" href="https://github.com/ChrisGuti1999/financial_crime_risk_scoring/tree/main/notebooks">Explore the notebooks ↗</a>

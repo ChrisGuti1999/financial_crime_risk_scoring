@@ -404,13 +404,21 @@ This project is intended for research and learning, not for production AML decis
 
 ## Reproduce the portfolio
 
-The portfolio uses the two held-out days and the three frozen models. The simulator changes the amount and payment format while holding historical features fixed. SHAP explanations refer to original payments. The prediction endpoint does not save submitted inputs. Use synthetic examples only.
+The portfolio uses the two held-out days and the three frozen models. The simulator accepts 12 inputs and computes grouped TreeSHAP explanations for the submitted values. Historical counts, time gaps and ratios must agree. Aggregates cannot establish every detail of the underlying history. Simulations leave the original queue unchanged. Scores indicate review priority and are uncalibrated. The prediction endpoint does not save submitted inputs. Use synthetic examples only.
 
 1. Install both requirements files on Python 3.12, supply the original CSV and run Notebook 05 followed by Notebook 09 with the committed frozen models.
 2. In the Notebook 09 kernel, run `from database.prepare import prepare` and then `prepare(test)`. This exports a local, ignored snapshot, verifies score parity and computes grouped TreeSHAP explanations for the top 239 payments each day and global importance for all test payments.
 3. On a new Neon database, create a login named `portfolio_reader` without administrative privileges and apply `database/schema.sql`. Set the direct owner connection locally as `ADMIN_DATABASE_URL`. From the repository root, run `python database/publish.py` once to create the test tables and load the snapshot atomically. Unset the owner variable. The legacy Model C tables remain available for rollback.
 4. Configure the pooled reader URL as the production secret `DATABASE_URL` on Vercel. Deploy the repository root with `vercel deploy --prod --scope chris-guti`. Never upload the raw CSV or local snapshots.
 5. Run `python tests/test_portfolio.py https://financial-crime-risk-scoring.vercel.app`. On macOS Python installations missing their CA bundle, prefix the command with `SSL_CERT_FILE=/etc/ssl/cert.pem`.
+
+## Release checks and rollback
+
+- Before release, record the current production ID from `vercel inspect financial-crime-risk-scoring.vercel.app --scope chris-guti`. On 18 December 2026 the known production target before Signal was `dpl_Hi8kFJ6wYamj7cmPChrRzdSCqZD7`. Refresh this ID if production changes.
+- Run `python -m unittest discover -s tests -p 'test_readiness.py'` and the smoke suite above. Check both dates, queue navigation, an invalid history, a successful simulation and reset. At 239, 500 and 1,803 daily reviews expect 130, 158 and 203 detections. Confirm that missing metrics hide the comparison.
+- The application limits requests to 60 per IP per minute per warm Python process, with HTTP 429 and a retry interval. Cold starts and parallel instances have independent counters. Review Vercel Firewall and usage alerts before high-traffic promotion. This limit does not cap costs.
+- If a release breaks scoring, queue access or the metrics comparison, restore the recorded deployment with `vercel rollback <previous-production-id> --scope chris-guti`. Check `vercel rollback status financial-crime-risk-scoring --scope chris-guti`, inspect the production alias again, then run the smoke tests from the restored revision. Signal requires no database migration. Leave the existing Neon tables and reader secret intact. A rollback cannot repair a database outage.
+- See [Vercel Instant Rollback](https://vercel.com/docs/instant-rollback) for deployment eligibility and resuming releases.
 
 ## References
 
