@@ -1,190 +1,207 @@
 'use strict';
 const el = id => document.getElementById(id);
-const count = n => Number(n).toLocaleString('en-GB');
+const count = n => n.toLocaleString('en-US');
 const pct = n => (100*n).toFixed(2)+'%';
-const score = n => Number(n).toPrecision(5);
-const money = new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-const labels = {
-  outgoing_txn_count_24h:'Outgoing payments · 24h',
-  time_since_last_outgoing_txn_minutes:'Last outgoing · min',
-  outgoing_1h:'Outgoing payments · 1h', recipients_24h:'Recipients · 24h',
-  incoming_24h:'Incoming payments · 24h', senders_24h:'Senders · 24h',
-  count_ratio:'Payment count ratio', incoming_gap_min:'Incoming gap · min',
-  mean_paid_24h:'Mean paid · 24h', usd_ratio:'USD ratio'
+const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+const fields = {
+  outgoing_txn_count_24h:'Outgoing · 24h', time_since_last_outgoing_txn_minutes:'Last outgoing · min',
+  outgoing_1h:'Outgoing · 1h', recipients_24h:'Recipients · 24h', incoming_24h:'Incoming · 24h',
+  senders_24h:'Senders · 24h', count_ratio:'In/out count ratio', incoming_gap_min:'Last incoming · min',
+  mean_paid_24h:'Mean paid · USD', usd_ratio:'In/out USD ratio'
 };
-let metrics, selected, page = 1, request = 0, revision = 0;
-
-function node(tag, text) {
-  const item = document.createElement(tag);
-  if (text !== undefined) item.textContent = text;
-  return item;
+let metrics, original, page = 1, day = '2022-09-09', request = 0, revision = 0, contributions;
+const inputs = {'Amount Paid':el('amount'), 'Payment Format':el('format')};
+function tag(name, text, cls) {
+  const node = document.createElement(name);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
 }
+for (const [key,label] of Object.entries(fields)) {
+  const wrapper = tag('label',label);
+  const input = tag('input');
+  input.type = 'number';
+  input.min = 0;
+  input.required = !/ratio|minutes|gap|mean/.test(key);
+  input.step = input.required ? 1 : 'any';
+  input.placeholder = 'No history';
+  inputs[key] = input;
+  wrapper.append(input);
+  el('history').append(wrapper);
+}
+for (let i=0;i<64;i++) el('scale').append(tag('i'));
 
-async function api(path, options) {
-  const response = await fetch('/api/'+path, options);
+async function api(path, data) {
+  const options = data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {};
+  const response = await fetch('/api/'+path,options);
   if (!response.ok) throw new Error('Request failed');
   return response.json();
 }
 
 function compare() {
   if (!metrics) return;
-  const budget = Number(el('budget').value);
-  const reviews = budget * 2;
-  const minutes = el('minutes');
-  const hours = minutes.checkValidity()
-    ? count(Number((minutes.valueAsNumber * reviews / 60).toFixed(1)))+' review hours'
-    : 'Enter 1–1,440 whole minutes per review';
-  el('summary').textContent = count(reviews)+' reviews over two days · '+hours;
-  el('comparison').replaceChildren();
-  for (const model of metrics.models) {
-    const hits = Number(model['hits'+budget]);
-    const tr = node('tr');
-    if (model.name === 'Final 12') tr.className = 'selected';
-    for (const value of [model.name,hits,metrics.positives-hits,pct(hits/reviews),
-      pct(hits/metrics.positives),Number(model.ap).toFixed(4),Number(model.roc_auc).toFixed(4)]) {
-      tr.append(node('td',value));
+  const key = 'hits'+el('budget').value;
+  const reviews = 2*Number(el('budget').value);
+  const baseline = metrics.models.find(m=>m.name==='Model C')[key];
+  const final = metrics.models.find(m=>m.name==='Final 12')[key];
+  el('gain').textContent = Math.round(100*(final/baseline-1))+'%';
+  el('hours').textContent = el('minutes').checkValidity() ?
+    count(reviews)+' reviews · '+count(+(reviews*el('minutes').valueAsNumber/60).toFixed(1))+' hours over two days' :
+    'Enter 1–1,440 whole minutes.';
+  el('performance').replaceChildren();
+  for (const [index,m] of metrics.models.entries()) {
+    const hits = m[key];
+    const label = {'Final 12':'Final model · 12 inputs','Challenger 7':'Challenger · 7 inputs','Model C':'Benchmark · 3 inputs'}[m.name];
+    if (!el('bar'+index)) {
+      const line = tag('div',undefined,'flex');
+      const number = tag('b');
+      number.id = 'hits'+index;
+      line.append(tag('span',label),number);
+      const bar = tag('progress');
+      bar.max = metrics.positives;
+      bar.value = 0;
+      bar.id = 'bar'+index;
+      bar.setAttribute('aria-label',label);
+      if(index) bar.className='minus';
+      el('counts').append(line,bar);
     }
-    el('comparison').append(tr);
+    el('hits'+index).textContent = hits;
+    el('bar'+index).value = hits;
+    el('performance').append(tag('strong',label),tag('p',
+      (metrics.positives-hits)+' missed · '+pct(hits/reviews)+' precision · '+pct(hits/metrics.positives)+' recall · '+
+      m.ap.toFixed(4)+' mean AP · '+m.roc_auc.toFixed(4)+' mean ROC AUC'));
   }
 }
-
-function chart(id, values) {
+function chart(id,values) {
   const target = el(id);
   target.replaceChildren();
-  if (!values) {
-    target.textContent = 'Individual explanations are available for the first 239 payments each day.';
-    return;
-  }
-  const entries = Object.entries(values).sort((a,b)=> Math.abs(b[1])-Math.abs(a[1]));
-  const peak = Math.abs(entries[0]?.[1]) || 1;
-  for (const [key,raw] of entries) {
-    const value = Number(raw);
-    const row = node('div');
-    row.className = value < 0 ? 'feature negative' : 'feature';
-    const bar = node('progress');
-    bar.max = peak;
+  if (!values) return;
+  const all = id==='global' || el('show').getAttribute('aria-expanded')==='true';
+  const ordered = Object.entries(values).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+  for(const [key,value] of ordered.slice(0,all?12:3)) {
+    const line = tag('div',undefined,'driver');
+    const bar = tag('progress');
+    bar.max = Math.abs(ordered[0][1]) || 1;
     bar.value = Math.abs(value);
+    if(value<0) bar.className='minus';
     bar.setAttribute('aria-hidden','true');
-    const sign = id === 'local' && value > 0 ? '+' : '';
-    row.append(node('span',labels[key] ?? key),bar,node('b',sign+value.toFixed(4)));
-    target.append(row);
+    line.append(tag('span',fields[key] || key),bar,tag('b',(id==='local' && value>0?'+':'')+value.toFixed(3)));
+    target.append(line);
   }
 }
-
-function resetSimulation() {
-  revision++;
-  el('submit').disabled = !selected;
-  el('issue').textContent = '';
-  el('score').textContent = '—';
+function display(score, shap, edited=false) {
+  el('score').textContent = score.toPrecision(5);
+  el('delta').textContent = edited ? 'from '+original.score.toPrecision(5) : '';
+  [...el('scale').children].forEach((tick,i)=>tick.classList.toggle('lit',i<Math.round(score*64)));
+  contributions=shap;
+  chart('local',shap);
+  el('show').disabled = !shap;
 }
-
-function selectRow(row, tr) {
-  selected = row;
-  resetSimulation();
-  for (const line of el('rows').children) {
-    line.classList.toggle('selected',line === tr);
-    line.querySelector('button').setAttribute('aria-pressed',String(line === tr));
-  }
-  const title = el('day').selectedOptions[0].text+' · Rank '+count(row.rank);
-  el('selection').textContent = el('localTitle').textContent = title;
-  el('amount').value = row.amount;
-  el('format').value = row.payment_format;
-  el('original').textContent = score(row.score);
-  el('inputs').replaceChildren();
-  for (const [key,value] of Object.entries(row.features)) {
-    if (key === 'Amount Paid' || key === 'Payment Format') continue;
-    el('inputs').append(node('dt',labels[key] ?? key),node('dd',value ?? 'Missing'));
-  }
-  chart('local',row.shap);
-}
-
-async function showPage(n) {
-  const token = ++request;
-  selected = null;
-  resetSimulation();
-  el('prev').disabled = el('next').disabled = true;
-  el('rows').replaceChildren();
-  el('local').replaceChildren();
-  el('inputs').replaceChildren();
-  el('form').reset();
-  el('original').textContent = '—';
-  el('localTitle').textContent = el('selection').textContent = 'Select a payment';
-  el('page').textContent = 'Loading…';
-  el('error').textContent = '';
-  try {
-    const data = await api('transactions?day='+el('day').value+'&page='+n);
-    if (token !== request) return;
-    const pages = Math.ceil(data.total/10);
-    page = n;
-    for (const row of data.transactions) {
-      const tr = node('tr');
-      const rank = node('td');
-      const button = node('button',count(row.rank));
-      button.setAttribute('aria-label','Inspect rank '+row.rank);
-      rank.append(button);
-      tr.append(rank);
-      for (const value of [row.payment_format,money.format(row.amount),count(row.velocity),score(row.score)]) {
-        tr.append(node('td',value));
-      }
-      tr.onclick = () => selectRow(row,tr);
-      el('rows').append(tr);
-    }
-    if (data.transactions.length) selectRow(data.transactions[0],el('rows').firstElementChild);
-    el('page').textContent = pages ? count(page)+' of '+count(pages) : 'No payments';
-    el('prev').disabled = page <= 1;
-    el('next').disabled = page >= pages;
-  } catch {
-    if (token === request) {
-      const retry = node('button','Retry loading payments');
-      retry.onclick = () => showPage(n);
-      el('page').replaceChildren(retry);
-    }
-  }
-}
-
-el('form').oninput = resetSimulation;
-el('form').onsubmit = async event => {
-  event.preventDefault();
-  if (!selected) return;
+async function simulate(edited) {
   const token = ++revision;
-  el('submit').disabled = true;
-  el('issue').textContent = '';
-  el('score').textContent = '…';
-  const features = {...selected.features,'Amount Paid':el('amount').valueAsNumber,
-    'Payment Format':el('format').value};
-  try {
-    const data = await api('predict',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(features)});
-    if (token === revision) el('score').textContent = score(data.score);
-  } catch {
-    if (token === revision) {
-      el('score').textContent = '—';
-      el('issue').textContent = 'Unable to score this payment. Check the inputs and retry.';
-    }
-  } finally {
-    if (token === revision) el('submit').disabled = false;
+  const data = {};
+  for (const [key,input] of Object.entries(inputs)) {
+    data[key] = input === el('format') ? input.value : input.value==='' ? null : input.valueAsNumber;
   }
+  el('submit').disabled=true;
+  el('issue').textContent='Calculating score and explanation…';
+  try {
+    const result = await api('predict',data);
+    if (token!==revision) return;
+    display(result.score,result.shap,edited);
+    el('issue').textContent=edited?'Simulated result · the original ranking is unchanged.':'Showing the original payment.';
+  } catch {
+    if (token===revision) el('issue').textContent='Unable to calculate. Check the inputs and try again.';
+  } finally {
+    if(token===revision) el('submit').disabled=false;
+  }
+}
+function select(row) {
+  revision++;
+  original=row;
+  el('inputs').disabled=false;
+  el('submit').disabled=false;
+  el('rank').value=row.rank;
+  el('selected').textContent=Number(day.slice(-2))+' SEP · #'+count(row.rank);
+  for (const tr of el('rows').children) {
+    const active = +tr.dataset.rank===row.rank;
+    tr.classList.toggle('active',active);
+    tr.querySelector('button').setAttribute('aria-pressed',String(active));
+  }
+  for (const [key,input] of Object.entries(inputs)) input.value = row.features[key] ?? '';
+  display(row.score,row.shap);
+  el('issue').textContent='Edit a payment to simulate a new score. The queue stays fixed.';
+  if(!row.shap) simulate(false);
+}
+async function queue(date,rank=1) {
+  const token=++request;
+  const n = Math.ceil(rank/10);
+  el('error').hidden=true;
+  el('prev').disabled=el('next').disabled=true;
+  el('range').textContent='Loading payments…';
+  try {
+    const data=await api('transactions?day='+date+'&page='+n);
+    if(token!==request) return;
+    page=n;
+    day=date;
+    for (const btn of el('days').children) btn.setAttribute('aria-pressed',String(btn.dataset.day===date));
+    el('rows').replaceChildren();
+    el('rank').max=data.total;
+    for(const row of data.transactions) {
+      const tr=el('rows').insertRow();
+      tr.dataset.rank=row.rank;
+      const button=tag('button',String(row.rank).padStart(2,'0'));
+      button.setAttribute('aria-label','Inspect rank '+row.rank);
+      tr.insertCell().append(button);
+      for(const v of [row.payment_format,usd.format(row.amount),row.score.toPrecision(4)]) tr.insertCell().textContent=v;
+      tr.onclick=()=>select(row);
+    }
+    el('range').textContent=count(data.transactions[0].rank)+'–'+count(data.transactions.at(-1).rank)+' of '+count(data.total);
+    el('prev').disabled=n===1;
+    el('next').disabled=n*10>=data.total;
+    const selected = data.transactions.find(r=>r.rank===rank) || data.transactions[0];
+    select(selected);
+    const list = document.querySelector('.list');
+    list.scrollTop=0;
+    if (list.scrollHeight>list.clientHeight && selected.rank%10!==1) list.scrollTop=((selected.rank-1)%10)*el('rows').firstChild.offsetHeight;
+  } catch {
+    if(token!==request) return;
+    el('error').hidden=false;
+    el('range').textContent='Load failed';
+    el('retry').onclick=()=>queue(date,rank);
+  }
+}
+el('rank').onchange=()=>{
+  if(el('rank').checkValidity() && el('rank').value) queue(day,el('rank').valueAsNumber);
+  else el('rank').value=original?.rank||1;
 };
-
-el('prev').onclick = () => showPage(page-1);
-el('next').onclick = () => showPage(page+1);
-el('minutes').oninput = el('budget').onchange = compare;
+el('prev').onclick=()=>queue(day,(page-2)*10+1);
+el('next').onclick=()=>queue(day,page*10+1);
+for(const button of el('days').children) button.onclick=()=>queue(button.dataset.day);
+el('form').onsubmit=e=>{e.preventDefault();simulate(true)};
+el('form').oninput=()=>{
+  revision++;
+  el('submit').disabled=false;
+  el('issue').textContent='Inputs changed. Simulate to update the score and explanation.';
+};
+el('reset').onclick=()=>select(original);
+el('show').onclick=()=>{
+  const all=el('show').getAttribute('aria-expanded')!=='true';
+  el('show').setAttribute('aria-expanded',String(all));
+  el('show').textContent=all?'Show less':'See all';
+  chart('local',contributions);
+};
+el('minutes').oninput=el('budget').onchange=compare;
 async function start() {
   try {
-    metrics = await api('metrics');
-    const model = metrics.models.find(m => m.name === 'Final 12');
-    el('count').textContent = count(metrics.validation_count);
-    el('positives').textContent = count(metrics.positives);
-    el('ap').textContent = Number(model.ap).toFixed(4);
-    el('auc').textContent = Number(model.roc_auc).toFixed(4);
-    el('format').replaceChildren(...metrics.payment_formats.map(name => new Option(name,name)));
+    metrics=await api('metrics');
+    el('format').replaceChildren(...metrics.payment_formats.map(f=>new Option(f,f)));
     compare();
     chart('global',metrics.importance);
-    el('day').onchange = () => showPage(1);
-    await showPage(1);
+    await queue(day);
   } catch {
-    el('error').textContent = 'Results unavailable. Refresh to retry.';
-    el('page').textContent = 'Unavailable';
+    el('error').hidden=false;
+    el('retry').onclick=start;
   }
 }
 start();

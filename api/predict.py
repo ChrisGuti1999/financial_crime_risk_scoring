@@ -30,7 +30,7 @@ def predict(data):
             raise ValueError("Counts must be non-negative integers.")
         row.append(f32(value))
     row.extend(name == fmt for name in MODEL.formats)
-    return {"score": MODEL.evaluate(row)}
+    return MODEL.explain(row)
 
 
 class handler(BaseHTTPRequestHandler):

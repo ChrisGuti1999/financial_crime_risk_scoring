@@ -119,6 +119,26 @@ class Portfolio(unittest.TestCase):
                     else:
                         self.assertEqual(model[key], total)
 
+    def explain(self, features):
+        result = self.fetch("/api/predict", features)
+        self.number(result["score"], maximum=1)
+        self.assertEqual(set(result["shap"]), FEATURES)
+        terms = [result["bias"], *result["shap"].values()]
+        for term in terms:
+            self.assertTrue(type(term) in (int, float) and math.isfinite(term))
+        # TreeSHAP contributions add in log-odds, not probability space.
+        reconstructed = 1 / (1 + math.exp(-math.fsum(terms)))
+        self.assertAlmostEqual(reconstructed, result["score"], delta=1e-5)
+        return result
+
+    def test_simulated_explanations(self):
+        original = self.fetch("/api/transactions?page=1")["transactions"][0]["features"]
+        changed = {**original, "Amount Paid": 100, "Payment Format": "Cash"}
+        before, after = self.explain(original), self.explain(changed)
+        self.assertAlmostEqual(before["bias"], after["bias"], delta=1e-6)
+        self.assertNotEqual(before["shap"], after["shap"])
+        self.assertNotAlmostEqual(before["score"], after["score"], delta=1e-6)
+
     def check_queue(self, day, total):
         seen = set()
         previous = 1
@@ -153,9 +173,11 @@ class Portfolio(unittest.TestCase):
                 else:
                     self.assertIsNone(row["shap"])
                 if rank in (1, 239, 240, total):
-                    score = self.fetch("/api/predict", features)["score"]
-                    self.number(score, maximum=1)
-                    self.assertAlmostEqual(score, row["score"], delta=1e-6, msg=f"Rank {rank}")
+                    result = self.explain(features)
+                    self.assertAlmostEqual(result["score"], row["score"], delta=1e-6, msg=f"Rank {rank}")
+                    if row["shap"] is not None:
+                        for key, expected in row["shap"].items():
+                            self.assertAlmostEqual(result["shap"][key], expected, delta=1e-4, msg=key)
 
     def test_transactions_and_inference(self):
         for day, total in TOTALS.items():
